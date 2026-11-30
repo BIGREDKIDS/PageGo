@@ -88,6 +88,109 @@ async function fetchJSON(url, ms){
   }finally{ clearTimeout(t); }
 }
 
+/* ---------- อ่านเนื้อหาฉบับเต็มในแอป (Dev.to body_html / HN text+comments) ---------- */
+const ART_KEY = 'pg_art_v1';
+const ART_TTL = 7 * 864e5;
+const HNITEM = 'https://hn.algolia.com/api/v1/items/';
+function readArtCache(){
+  try{ return JSON.parse(localStorage.getItem(ART_KEY) || '{}'); }catch(e){ return {}; }
+}
+function writeArtCache(id, html){
+  try{
+    const c = readArtCache();
+    c[id] = {ts: Date.now(), html};
+    const keys = Object.keys(c);
+    if(keys.length > 30){
+      keys.sort((a,b) => (c[a].ts || 0) - (c[b].ts || 0)).slice(0, keys.length - 30).forEach(k => delete c[k]);
+    }
+    localStorage.setItem(ART_KEY, JSON.stringify(c));
+  }catch(e){}
+}
+function isHN(i){ return !!(i.external || /^h\d+$/.test(String(i.id))); }
+function absURL(v, base){
+  try{
+    const u = new URL(String(v || '').trim(), base || undefined);
+    return (/^https?:$/i).test(u.protocol) ? u.href : '';
+  }catch(e){ return ''; }
+}
+const ART_OK = {
+  A:['href','title'], IMG:['src','alt'], VIDEO:['src','poster','controls'], AUDIO:['src','controls'],
+  SOURCE:['src','type'], BLOCKQUOTE:[], PRE:[], CODE:['class'], P:[], BR:[], HR:[], H1:[], H2:[], H3:[],
+  H4:[], H5:[], H6:[], UL:[], OL:[], LI:[], STRONG:[], EM:[], B:[], I:[], U:[], S:[], DEL:[], INS:[],
+  SUP:[], SUB:[], KBD:[], MARK:[], SMALL:[], TIME:['datetime'], TABLE:[], THEAD:[], TBODY:[], TFOOT:[],
+  TR:[], TH:[], TD:[], FIGURE:[], FIGCAPTION:[], DIV:[], SPAN:[], DETAILS:[], SUMMARY:[], FOOTER:[]
+};
+const ART_DROP = ['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','LINK','META','SVG','CANVAS','FORM','INPUT','BUTTON','SELECT','TEXTAREA','NAV','HEADER','ASIDE','MAIN','SECTION','ARTICLE','TEMPLATE','DIALOG','PICTURE'];
+function sanitizeArticleHTML(html, base){
+  if(!html) return '';
+  const doc = new DOMParser().parseFromString('<div id="pg-root">' + html + '</div>', 'text/html');
+  const root = doc.getElementById('pg-root');
+  if(!root) return '';
+  root.querySelectorAll(ART_DROP.join(',')).forEach(el => el.remove());
+  let guard = 0;
+  while(guard++ < 12){
+    const stray = Array.from(root.querySelectorAll('*')).filter(el => !ART_OK[el.tagName]);
+    if(!stray.length) break;
+    stray.forEach(el => {
+      const frag = doc.createDocumentFragment();
+      while(el.firstChild) frag.appendChild(el.firstChild);
+      el.replaceWith(frag);
+    });
+  }
+  root.querySelectorAll('*').forEach(el => {
+    const keep = ART_OK[el.tagName];
+    if(!keep) return;
+    Array.from(el.attributes).forEach(a => { if(keep.indexOf(a.name) < 0) el.removeAttribute(a.name); });
+    if(el.tagName === 'A'){
+      const href = absURL(el.getAttribute('href'), base);
+      if(href){ el.setAttribute('href', href); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
+      else el.removeAttribute('href');
+    }
+    if(el.tagName === 'IMG'){
+      const src = absURL(el.getAttribute('src'), base);
+      if(src){ el.setAttribute('src', src); el.setAttribute('loading', 'lazy'); el.setAttribute('referrerpolicy', 'no-referrer'); }
+      else el.remove();
+    }
+    if((el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && el.hasAttribute('src')){
+      const s = absURL(el.getAttribute('src'), base);
+      if(s) el.setAttribute('src', s); else el.remove();
+    }
+  });
+  return root.innerHTML;
+}
+function hnCommentsHTML(list, out){
+  (list || []).forEach(c => {
+    if(out.n >= 12) return;
+    const txt = sanitizeArticleHTML(c.text || '', '');
+    if(txt || c.author){
+      out.n++;
+      out.h += `<div class="cm"><div class="cm-h"><b>${esc(c.author || 'HN')}</b><span>▲ ${fmtN(c.points || 0)}</span><span>${timeAgo(Date.parse(c.created_at || '') || 0)}</span></div>${txt ? `<div class="cm-b">${txt}</div>` : ''}</div>`;
+    }
+    hnCommentsHTML((c.children || []).slice(0, 2), out);
+  });
+}
+async function fetchArticleBody(i){
+  const cached = readArtCache()[i.id];
+  if(cached && cached.html && Date.now() - cached.ts < ART_TTL) return cached.html;
+  let html = '';
+  if(isHN(i)){
+    const it = await fetchJSON(HNITEM + String(i.id).replace(/^h/, ''), 12000);
+    const story = sanitizeArticleHTML(it.text || '', '');
+    const out = {n: 0, h: ''};
+    hnCommentsHTML(it.children, out);
+    html = (story ? `<div class="art-story">${story}</div>` : '') +
+      (out.h ? `<div class="cm-grp"><div class="grp">💬 ความคิดเห็นบน Hacker News (${fmtN((it.children || []).length)} รายการ)</div>${out.h}</div>` : `<div class="d-note">ยังไม่มีข้อความหรือความคิดเห็นสำหรับเรื่องนี้บน Hacker News</div>`);
+  }else{
+    const a = await fetchJSON(DEVTO + '/' + String(i.id).replace(/^d/, ''), 12000);
+    const body = sanitizeArticleHTML(a.body_html || '', a.url || i.url);
+    if(!body) throw new Error('empty body');
+    const by = (a.user && (a.user.name || a.user.username)) || i.author || 'Dev.to';
+    html = `<div class="art-src">เนื้อหาโดย ${esc(by)} · Dev.to</div>` + body;
+  }
+  writeArtCache(i.id, html);
+  return html;
+}
+
 function readFeedCache(){
   try{
     const c = JSON.parse(localStorage.getItem(FEED_KEY) || 'null');
@@ -350,6 +453,7 @@ window.addEventListener('hashchange', () => {
 function renderDetail(){
   const i = cur, c = CATS[i.cat] || CATS.tech, fav = S.fav.some(f => f.id === i.id);
   stopListen();
+  lastArtText = '';
   const hero = $('#d-hero');
   hero.className = 'd-hero ' + c.grad;
   hero.innerHTML = `${i.img ? coverHTML(i, 'cvimg') : c.icon}<span class="bdg">${c.icon} หมวด${c.name}</span>`;
@@ -362,17 +466,39 @@ function renderDetail(){
     <h1 class="d-title">${esc(i.title)}</h1>
     <div class="d-meta"><span class="cat">${c.icon} ${c.name}</span><span>โดย ${esc(i.author)}</span><span>·</span><span>${esc(i.site)}</span><span>·</span><span>${fmtDT(i.ts)}</span></div>
     <div class="d-stats">${stats}</div>
-    ${i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : ''}
-    <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดอ่านบทความต้นฉบับ ↗</a>
-    <div class="d-note">เนื้อหาฉบับเต็มอยู่ที่ ${esc(i.site)} — PageGo เป็นตัวช่วยค้นพบและจัดระเบียบเนื้อหาจากแหล่งจริง</div>
+    <div class="d-srcline">📚 แหล่งที่มา <b>${esc(i.site)}</b> · ${esc(i.author)}<a class="d-src-link" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดต้นฉบับ ↗</a></div>
+    <div class="d-article" id="d-article"><div class="art-load">${skeletonList()}<p class="art-note">กำลังดึงเนื้อหาฉบับเต็มจาก ${esc(i.site)}…</p></div></div>
     ${i.tags.length ? `<div class="d-tags">${i.tags.map(t => `<span class="tg">#${esc(t)}</span>`).join('')}</div>` : ''}
     ${rel.length ? `<div class="sec-h" style="margin-top:22px"><h2>เนื้อหาที่เกี่ยวข้อง</h2><span class="secsub">จากหมวด${c.name}</span></div>
     <div class="hrow">${rel.map(miniCard).join('')}</div>` : ''}`;
+  loadArticleInto(i);
   const fb = $('#d-fav');
   fb.dataset.id = i.id;
   fb.classList.toggle('liked', fav);
   $('#d-fav-n').textContent = fav ? 'ถูกใจแล้ว' : 'ถูกใจ';
   const db = $('#d-body'); if(db) db.scrollTop = 0;
+}
+let artSeq = 0;
+let lastArtText = '';
+async function loadArticleInto(i){
+  const seq = ++artSeq;
+  const box = $('#d-article');
+  if(!box) return;
+  try{
+    const html = await fetchArticleBody(i);
+    if(seq !== artSeq || !cur || cur.id !== i.id) return;
+    box.innerHTML = html;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    lastArtText = (tmp.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 8000);
+  }catch(e){
+    if(seq !== artSeq || !cur || cur.id !== i.id) return;
+    lastArtText = '';
+    box.innerHTML = `${i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : ''}
+      <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดอ่านบทความต้นฉบับ ↗</a>
+      <div class="d-note">โหลดเนื้อหาฉบับเต็มไม่สำเร็จ — อาจออฟไลน์อยู่หรือแหล่งที่มาขัดข้องชั่วคราว ลองกดโหลดใหม่ หรือเปิดต้นฉบับจากลิงก์ด้านบน</div>
+      <button class="retrybtn" data-act="art-retry">↻ ลองโหลดเนื้อหาใหม่</button>`;
+  }
 }
 function toggleFav(id){
   const i = byId[id]; if(!i) return;
@@ -418,7 +544,7 @@ function toggleListen(){
   if(!cur) return;
   if(!('speechSynthesis' in window)){ toast('อุปกรณ์นี้ไม่รองรับการอ่านออกเสียง'); return; }
   if(listenOn || speechSynthesis.speaking || speechSynthesis.pending){ stopListen(); return; }
-  const text = [cur.title, cur.author ? 'โดย ' + cur.author : '', cur.desc || ''].join(' ').trim();
+  const text = [cur.title, cur.author ? 'โดย ' + cur.author : '', lastArtText || cur.desc || ''].join(' ').trim().slice(0, 8000);
   if(!text){ toast('บทความนี้ไม่มีข้อความสำหรับอ่านออกเสียง'); return; }
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'th-TH'; u.rate = 1; u.pitch = 1;
@@ -631,7 +757,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.0.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.1.0</div>`;
 }
 
 /* ---------- events ---------- */
@@ -675,7 +801,15 @@ document.addEventListener('click', e => {
     case 'clear-hist': confirmTap(el, () => { S.hist = []; save(); renderMe(); toast('ล้างประวัติการดูแล้ว'); }); break;
     case 'clear-favs': confirmTap(el, () => { S.fav = []; save(); renderMe(); toast('ล้างรายการโปรดแล้ว'); }); break;
     case 'install-app': doInstall(); break;
-    case 'about-src': toast('เนื้อหาจริงจาก Dev.to API และ Hacker News (HN Algolia) — อัปเดตอัตโนมัติทุกครั้งที่เปิดแอป'); break;
+    case 'about-src': toast('อ่านเนื้อหาฉบับเต็มในแอปได้เลย — ดึงจาก Dev.to API และ Hacker News (HN Algolia) ระบุแหล่งที่มาทุกบทความ'); break;
+    case 'art-retry': {
+      const it = cur;
+      if(!it) break;
+      const box = $('#d-article');
+      if(box) box.innerHTML = `<div class="art-load">${skeletonList()}<p class="art-note">กำลังดึงเนื้อหาฉบับเต็มจาก ${esc(it.site)}…</p></div>`;
+      loadArticleInto(it);
+      break;
+    }
   }
 });
 document.addEventListener('keydown', e => {
