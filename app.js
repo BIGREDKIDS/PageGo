@@ -1,0 +1,742 @@
+/* ============ PageGo V3 — real content from public APIs (no demo data) ============ */
+const $ = s => document.querySelector(s);
+const DEVTO = 'https://dev.to/api/articles';
+const HNSEARCH = 'https://hn.algolia.com/api/v1/search';
+const FEED_KEY = 'pg_feed_v3';
+const FEED_TTL = 10 * 60e3;
+
+const CATS = {
+  tech:   {tag:'technology',   name:'เทคโนโลยี',       icon:'💻', grad:'g-tech'},
+  code:   {tag:'programming',  name:'เขียนโปรแกรม',    icon:'⌨️', grad:'g-biz'},
+  ai:     {tag:'ai',           name:'AI & ML',         icon:'🤖', grad:'g-life'},
+  web:    {tag:'webdev',       name:'เว็บและแอป',      icon:'🌐', grad:'g-news'},
+  mobile: {tag:'mobile',       name:'แอปมือถือ',       icon:'📱', grad:'g-sport'},
+  cloud:  {tag:'devops',       name:'คลาวด์ / DevOps', icon:'☁️', grad:'g-edu'},
+  secure: {tag:'security',     name:'ความปลอดภัย',     icon:'🔐', grad:'g-ent'},
+  game:   {tag:'gamedev',      name:'เกม',             icon:'🎮', grad:'g-game'},
+  tool:   {tag:'productivity', name:'เครื่องมือดิจิทัล', icon:'⚡', grad:'g-health'},
+  career: {tag:'career',       name:'อาชีพและการเรียนรู้', icon:'🚀', grad:'g-travel'}
+};
+const TAG2CAT = {};
+for(const k in CATS) TAG2CAT[CATS[k].tag] = k;
+
+/* ---------- local state ---------- */
+const DEFAULTS = {fav:[], hist:[], int:{}, recent:[], notifs:[], theme:'light', cat:'all', trendAll:false};
+function loadState(){
+  try{
+    const r = localStorage.getItem('pagego_v3');
+    if(!r) return {...DEFAULTS};
+    const s = Object.assign({}, DEFAULTS, JSON.parse(r));
+    /* migrate: keep only snapshot-based entries (old numeric demo ids are dropped) */
+    s.fav = Array.isArray(s.fav) ? s.fav.filter(x => x && typeof x === 'object') : [];
+    s.hist = Array.isArray(s.hist) ? s.hist.filter(x => x && typeof x === 'object') : [];
+    s.notifs = Array.isArray(s.notifs) ? s.notifs.filter(n => n && typeof n === 'object') : [];
+    return s;
+  }catch(e){ return {...DEFAULTS}; }
+}
+let S = loadState();
+function save(){ try{ localStorage.setItem('pagego_v3', JSON.stringify(S)); }catch(e){} }
+
+/* ---------- content pool (real fetched articles) ---------- */
+let POOL = [];
+const byId = {};
+function registerItem(i){ if(i && i.id && !byId[i.id]) byId[i.id] = i; return i; }
+function poolReady(){ return POOL.length > 0; }
+
+function normDevto(a){
+  let cat = 'tech';
+  for(const t of (a.tag_list || [])){ if(TAG2CAT[t]){ cat = TAG2CAT[t]; break; } }
+  return {
+    id:'d' + a.id, site:'Dev.to', cat,
+    title: a.title || '(ไม่มีหัวข้อ)',
+    desc: a.description || '',
+    url: a.url || ('https://dev.to/articles/' + a.id),
+    img: a.cover_image || a.social_image || '',
+    author: (a.user && (a.user.name || a.user.username)) || 'Dev.to',
+    tags: (a.tag_list || []).slice(0, 6),
+    reactions: a.public_reactions_count || 0,
+    comments: a.comments_count || 0,
+    mins: a.reading_time_minutes || 0,
+    ts: Date.parse(a.published_at || '') || 0
+  };
+}
+function normHN(h){
+  const url = h.url || (h.story_url) || ('https://news.ycombinator.com/item?id=' + h.objectID);
+  return {
+    id:'h' + h.objectID, site:'Hacker News', cat:'tech', external:true,
+    title: h.title || h.story_title || '(ไม่มีหัวข้อ)',
+    desc: '',
+    url,
+    img: '',
+    author: h.author || 'HN',
+    tags: [],
+    reactions: h.points || 0,
+    comments: h.num_comments || 0,
+    mins: 0,
+    ts: Date.parse(h.created_at || '') || 0
+  };
+}
+function scoreOf(i){ return (i.reactions || 0) + (i.comments || 0) * 3; }
+
+async function fetchJSON(url, ms){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms || 12000);
+  try{
+    const r = await fetch(url, {signal: ctrl.signal, cache: 'no-store'});
+    if(!r.ok) throw new Error('http ' + r.status);
+    return await r.json();
+  }finally{ clearTimeout(t); }
+}
+
+function readFeedCache(){
+  try{
+    const c = JSON.parse(localStorage.getItem(FEED_KEY) || 'null');
+    if(c && Array.isArray(c.items) && c.items.length) return c;
+  }catch(e){}
+  return null;
+}
+function writeFeedCache(items){
+  try{ localStorage.setItem(FEED_KEY, JSON.stringify({ts: Date.now(), items: items.slice(0, 300)})); }catch(e){}
+}
+
+let loading = null;
+function applyPool(items, rerender){
+  POOL = items.map(registerItem);
+  if(rerender && TAB === 'home') renderHome();
+}
+function loadFeeds(force){
+  if(loading && !force) return loading;
+  loading = (async () => {
+    const cache = readFeedCache();
+    if(cache && !force){
+      POOL = cache.items.map(registerItem);
+      renderHome();
+      /* stale? refresh progressively in background */
+      if(Date.now() - cache.ts > FEED_TTL) refreshFeeds(items => applyPool(items, true)).catch(() => {});
+      return POOL;
+    }
+    const fresh = await refreshFeeds(items => applyPool(items, true));
+    if(fresh.length) return applyPool(fresh, true);
+    if(cache) return applyPool(cache.items, true);
+    throw new Error('offline and no cache');
+  })();
+  return loading;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchJSONRetry(url, tries){
+  for(let a = 0; a < tries; a++){
+    try{ return await fetchJSON(url); }
+    catch(e){
+      if(a === tries - 1) throw e;
+      await sleep(1400 * (a + 1)); /* 429 rate limit: back off and retry */
+    }
+  }
+}
+async function refreshFeeds(onProgress){
+  const seen = {};
+  const out = [];
+  const push = list => (Array.isArray(list) ? list : []).forEach(a => {
+    const it = normDevto(a);
+    if(seen[it.id]) return;
+    seen[it.id] = 1;
+    out.push(it);
+  });
+  /* 1) overall top stories first -> fastest possible real content */
+  try{
+    push(await fetchJSONRetry(DEVTO + '?top=7&per_page=40', 3));
+    if(out.length){ writeFeedCache(out); if(onProgress) onProgress(out.slice()); }
+  }catch(e){}
+  /* 2) then fill categories one-by-one (sequential: Dev.to rate-limits bursts) */
+  for(const k of Object.keys(CATS)){
+    try{
+      push(await fetchJSONRetry(DEVTO + '?tag=' + CATS[k].tag + '&top=7&per_page=15', 2));
+      if(out.length){ writeFeedCache(out); if(onProgress) onProgress(out.slice()); }
+    }catch(e){ /* one failing tag must not break the whole feed */ }
+    await sleep(400);
+  }
+  return out;
+}
+
+/* ---------- helpers ---------- */
+function fmtN(v){
+  if(v >= 1e6) return (v/1e6).toFixed(1).replace(/\.0$/,'') + 'M';
+  if(v >= 1e3) return (v/1e3).toFixed(1).replace(/\.0$/,'') + 'K';
+  return String(v || 0);
+}
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const MTH = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function fmtDT(ts){
+  const d = new Date(ts);
+  return d.getDate() + ' ' + MTH[d.getMonth()] + ' ' + (d.getFullYear() + 543) + ' ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function timeAgo(ts){
+  if(!ts) return '';
+  const m = Math.floor((Date.now() - ts)/6e4);
+  if(m < 1) return 'เมื่อสักครู่';
+  if(m < 60) return m + ' นาทีที่แล้ว';
+  const h = Math.floor(m/60);
+  if(h < 24) return h + ' ชม.ที่แล้ว';
+  const d = Math.floor(h/24);
+  if(d < 8) return d + ' วันที่แล้ว';
+  return fmtDT(ts).split(' ').slice(0, 3).join(' ');
+}
+let toastT = null;
+function toast(msg){
+  const t = $('#toast'); if(!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400);
+}
+function applyTheme(){ document.documentElement.dataset.theme = S.theme; }
+function bumpInt(cat, n){ if(!CATS[cat]) return; S.int[cat] = Math.min(999, (S.int[cat] || 0) + n); }
+function seenSet(){ return new Set(S.hist.map(h => h.id)); }
+
+/* ---------- tabs ---------- */
+let TAB = 'home';
+function switchTab(tab){
+  TAB = tab;
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('on'));
+  const scr = $('#scr-' + tab); if(scr) scr.classList.add('on');
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if(tab === 'home') renderHome();
+  if(tab === 'search'){ const qv = $('#q').value; qv.trim() ? doSearch(qv) : renderSearchDefault(); }
+  if(tab === 'history') renderHistory();
+  if(tab === 'favs') renderFavs();
+  if(tab === 'me') renderMe();
+  const el = $('#scr-' + tab); if(el) el.scrollTop = 0;
+}
+
+/* ---------- rendering pieces ---------- */
+function coverHTML(i, cls){
+  if(i.img) return `<img class="${cls}" src="${esc(i.img)}" alt="" loading="lazy" onerror="this.remove()">`;
+  return '';
+}
+function cardHTML(i){
+  const c = CATS[i.cat], seen = seenSet().has(i.id);
+  return `<div class="gcard" data-act="open" data-id="${esc(i.id)}">
+    <div class="cv ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}<span class="bdg">${c.name}</span>${seen?'<span class="bdg seen">ดูแล้ว</span>':''}</div>
+    <div class="gc-body"><div class="gc-t">${esc(i.title)}</div>
+    <div class="gc-m"><span class="dv">${esc(i.site)}</span>·<span class="dv">❤ ${fmtN(i.reactions)}</span>·<span class="dv">${timeAgo(i.ts)}</span></div></div></div>`;
+}
+function miniCard(i){
+  const c = CATS[i.cat];
+  return `<div class="hcard" data-act="open" data-id="${esc(i.id)}">
+    <div class="cv ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}</div>
+    <div class="gc-body"><div class="gc-t">${esc(i.title)}</div>
+    <div class="gc-m"><span class="dv">❤ ${fmtN(i.reactions)}</span>·<span class="dv">${esc(i.site)}</span></div></div></div>`;
+}
+function rowHTML(i, mark, extra){
+  const c = CATS[i.cat];
+  const t = mark ? esc(i.title).replace(new RegExp(mark.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'), m => `<span class="mark">${m}</span>`) : esc(i.title);
+  return `<div class="lrow" data-act="open" data-id="${esc(i.id)}">
+    <div class="lthumb ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}</div>
+    <div class="tt"><b>${t}</b>
+      <div class="lmeta"><span>${esc(i.site)}</span><span>·</span><span>❤ ${fmtN(i.reactions)}</span>${i.comments?`<span>·</span><span>💬 ${fmtN(i.comments)}</span>`:''}</div></div>${extra||''}</div>`;
+}
+function skeletonHTML(){
+  let rows = '';
+  for(let x = 0; x < 6; x++) rows += `<div class="skel-card"><div class="skel skel-cv"></div><div class="skel skel-l1"></div><div class="skel skel-l2"></div></div>`;
+  return `<div class="sec"><div class="sec-h"><h2>กำลังโหลดเนื้อหาจริง…</h2></div><div class="grid">${rows}</div></div>`;
+}
+
+/* ---------- home ---------- */
+function renderChips(){
+  const c = $('#chips');
+  let h = `<button class="chip ${S.cat==='all'?'on':''}" data-act="cat" data-cat="all">แนะนำ</button>`;
+  for(const k in CATS) h += `<button class="chip ${S.cat===k?'on':''}" data-act="cat" data-cat="${k}">${CATS[k].icon} ${CATS[k].name}</button>`;
+  c.innerHTML = h;
+}
+function arrowHTML(score, med){
+  const cls = score > med*1.15 ? 'up' : (score < med*0.75 ? 'down' : 'same');
+  const ch = cls === 'up' ? '▲' : (cls === 'same' ? '▬' : '▼');
+  return `<span class="tarrow ${cls}">${ch}</span>`;
+}
+function trendHTML(){
+  const ranked = [...POOL].sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 10);
+  const med = ranked.length ? ranked.reduce((s,i) => s + scoreOf(i), 0)/ranked.length : 0;
+  const list = S.trendAll ? ranked : ranked.slice(0, 6);
+  const rows = list.map((i, n) => `<div class="trow" data-act="open" data-id="${esc(i.id)}">
+      <div class="trk r${n+1}">${n+1}</div>
+      <div class="tt">${esc(i.title)}</div>
+      <div class="th">${arrowHTML(scoreOf(i), med)}<span>🔥 ${fmtN(scoreOf(i))}</span></div>
+    </div>`).join('');
+  return `<div class="sec"><div class="sec-h"><h2>🔥 อันดับหัวข้อฮิต</h2><span class="secsub">จากยอดถูกใจและคอมเมนต์จริง</span>
+    <span class="link" data-act="trend-toggle">${S.trendAll?'ย่อลง':'ดูทั้งหมด'}</span></div>
+    <div class="trend">${rows}</div></div>`;
+}
+function topInterests(){
+  return Object.entries(S.int).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]).slice(0,2).map(([k]) => CATS[k] ? CATS[k].name : k);
+}
+function recScore(i){
+  return (S.int[i.cat] || 0)*12 + scoreOf(i)*0.05 + (i.ts > Date.now() - 864e5 ? 8 : 0);
+}
+function recHTML(){
+  const top = [...POOL].sort((a,b) => recScore(b) - recScore(a)).slice(0, 12);
+  if(!top.length) return '';
+  const ints = topInterests();
+  const sub = ints.length ? `เพราะคุณสนใจหมวด ${ints.join(' และ ')} <span class="link" data-act="reset-int" style="margin-left:6px">รีเซ็ต</span>`
+                          : 'ยังไม่มีข้อมูล — เริ่มแตะเนื้อหาที่ชอบ เราจะแนะนำให้ตรงใจขึ้นเรื่อย ๆ';
+  const cards = top.map(miniCard).join('');
+  return `<div class="sec"><div class="sec-h"><h2>✨ แนะนำสำหรับคุณ</h2></div><div class="hint">${sub}</div>
+    <div class="hrow" style="margin-top:10px">${cards}</div></div>`;
+}
+function latestHTML(){
+  const list = [...POOL].sort((a,b) => (b.ts||0) - (a.ts||0));
+  return `<div class="sec"><div class="sec-h"><h2>🆕 เนื้อหาใหม่ล่าสุด</h2><span class="secsub">${list.length} เรื่องจากแหล่งจริง</span></div>
+    <div class="grid">${list.slice(0, 30).map(cardHTML).join('')}</div>
+    <div class="hint" style="padding:4px 2px 10px">แสดง 30 เรื่องล่าสุด — กด 🔄 ด้านบนเพื่อโหลดเนื้อหาใหม่</div></div>`;
+}
+function errorHTML(){
+  return `<div class="empty"><div class="em">📡</div><p>โหลดเนื้อหาไม่สำเร็จ<br>ไม่พบข้อมูลที่บันทึกไว้ในเครื่อง — โปรดตรวจการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง</p><button data-act="refresh">ลองอีกครั้ง</button></div>`;
+}
+function renderHome(){
+  const el = $('#home-content');
+  if(!poolReady()){ el.innerHTML = skeletonHTML(); return; }
+  let h = '';
+  if(S.cat === 'all'){ h = trendHTML() + recHTML() + latestHTML(); }
+  else{
+    const c = CATS[S.cat];
+    const list = POOL.filter(i => i.cat === S.cat).sort((a,b) => scoreOf(b) - scoreOf(a));
+    h = `<div class="sec"><div class="sec-h"><h2>${c.icon} หมวด${c.name} <span class="secsub">${list.length} เรื่องจริง</span></h2><span class="link" data-act="cat-all">ดูทุกหมวด</span></div>
+      <div class="grid">${list.map(cardHTML).join('')}</div></div>` + recHTML();
+  }
+  el.innerHTML = h;
+}
+function setCat(cat){
+  S.cat = cat;
+  bumpInt(cat !== 'all' ? cat : 'tech', cat !== 'all' ? 1 : 0);
+  save(); renderChips(); renderHome();
+  const el = $('#scr-home'); if(el) el.scrollTop = 0;
+}
+
+/* ---------- detail (hash routing #/a/<id>) ---------- */
+let cur = null;
+function permalink(i){ return location.href.split('#')[0] + '#/a/' + i.id; }
+function openArticle(item){
+  cur = item;
+  const last = S.hist[0];
+  if(last && last.id === item.id){ last.ts = Date.now(); }
+  else{ S.hist.unshift({id: item.id, snap: item, ts: Date.now()}); if(S.hist.length > 120) S.hist.pop(); }
+  if(!item.external) bumpInt(item.cat, 2);
+  save();
+  renderDetail();
+  const d = $('#detail'); d.classList.add('show');
+}
+function openDetail(id){
+  registerSearchItems();
+  const i = byId[id]; if(!i) return;
+  const h = '#/a/' + id;
+  if(location.hash !== h){ location.hash = h; }
+  else openArticle(i);
+}
+function closeDetailUI(){
+  const d = $('#detail'); if(d) d.classList.remove('show');
+  cur = null;
+  stopListen();
+}
+function closeDetail(){
+  if(location.hash.indexOf('#/a/') === 0){
+    if(history.length > 1) history.back();
+    else { location.hash = ''; closeDetailUI(); }
+  } else closeDetailUI();
+}
+window.addEventListener('hashchange', () => {
+  const h = location.hash;
+  if(h.indexOf('#/a/') === 0){
+    const id = h.slice(4);
+    registerSearchItems();
+    if(byId[id] && (!cur || cur.id !== id)) openArticle(byId[id]);
+  } else if(cur){ closeDetailUI(); }
+});
+function renderDetail(){
+  const i = cur, c = CATS[i.cat] || CATS.tech, fav = S.fav.some(f => f.id === i.id);
+  stopListen();
+  const hero = $('#d-hero');
+  hero.className = 'd-hero ' + c.grad;
+  hero.innerHTML = `${i.img ? coverHTML(i, 'cvimg') : c.icon}<span class="bdg">${c.icon} หมวด${c.name}</span>`;
+  const stats = `
+    <div><b>${fmtN(i.reactions)}</b><span>ถูกใจ</span></div>
+    <div><b>${fmtN(i.comments)}</b><span>คอมเมนต์</span></div>
+    <div><b>${i.mins || '-'}</b><span>นาทีที่อ่าน</span></div>`;
+  const rel = i.external ? [] : POOL.filter(x => x.cat === i.cat && x.id !== i.id).sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 6);
+  $('#d-body').innerHTML = `
+    <h1 class="d-title">${esc(i.title)}</h1>
+    <div class="d-meta"><span class="cat">${c.icon} ${c.name}</span><span>โดย ${esc(i.author)}</span><span>·</span><span>${esc(i.site)}</span><span>·</span><span>${fmtDT(i.ts)}</span></div>
+    <div class="d-stats">${stats}</div>
+    ${i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : ''}
+    <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดอ่านบทความต้นฉบับ ↗</a>
+    <div class="d-note">เนื้อหาฉบับเต็มอยู่ที่ ${esc(i.site)} — PageGo เป็นตัวช่วยค้นพบและจัดระเบียบเนื้อหาจากแหล่งจริง</div>
+    ${i.tags.length ? `<div class="d-tags">${i.tags.map(t => `<span class="tg">#${esc(t)}</span>`).join('')}</div>` : ''}
+    ${rel.length ? `<div class="sec-h" style="margin-top:22px"><h2>เนื้อหาที่เกี่ยวข้อง</h2><span class="secsub">จากหมวด${c.name}</span></div>
+    <div class="hrow">${rel.map(miniCard).join('')}</div>` : ''}`;
+  const fb = $('#d-fav');
+  fb.dataset.id = i.id;
+  fb.classList.toggle('liked', fav);
+  $('#d-fav-n').textContent = fav ? 'ถูกใจแล้ว' : 'ถูกใจ';
+  const db = $('#d-body'); if(db) db.scrollTop = 0;
+}
+function toggleFav(id){
+  const i = byId[id]; if(!i) return;
+  const n = S.fav.findIndex(f => f.id === id);
+  if(n >= 0){ S.fav.splice(n, 1); toast('นำออกจากรายการโปรดแล้ว'); }
+  else{ S.fav.unshift(i); if(!i.external) bumpInt(i.cat, 4); toast('เพิ่มในรายการโปรดแล้ว ❤️'); }
+  save();
+  if(cur && cur.id === id) renderDetail();
+  if(TAB === 'favs') renderFavs();
+}
+function shareCur(){
+  if(!cur) return;
+  const data = {title: cur.title, text: cur.title, url: cur.url};
+  if(navigator.share){ navigator.share(data).catch(() => {}); }
+  else copyText(cur.url);
+}
+function copyText(t){
+  const done = () => toast('คัดลอกลิงก์บทความแล้ว ✅');
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done).catch(() => fallbackCopy(t, done)); }
+  else fallbackCopy(t, done);
+}
+function fallbackCopy(t, done){
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.style.cssText = 'position:fixed;top:-999px;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); done(); }catch(e){ toast('คัดลอกไม่สำเร็จ ลองแชร์แทน'); }
+  ta.remove();
+}
+
+/* ---------- ฟังบทความ (Text-to-Speech ของระบบ) ---------- */
+let listenOn = false;
+function listenBtnUI(on){
+  listenOn = on;
+  const b = $('#d-listen'); if(!b) return;
+  b.classList.toggle('on', on);
+  $('#d-listen-n').textContent = on ? 'กำลังอ่าน…' : 'ฟังบทความ';
+}
+function stopListen(){
+  if('speechSynthesis' in window) speechSynthesis.cancel();
+  listenBtnUI(false);
+}
+function toggleListen(){
+  if(!cur) return;
+  if(!('speechSynthesis' in window)){ toast('อุปกรณ์นี้ไม่รองรับการอ่านออกเสียง'); return; }
+  if(listenOn || speechSynthesis.speaking || speechSynthesis.pending){ stopListen(); return; }
+  const text = [cur.title, cur.author ? 'โดย ' + cur.author : '', cur.desc || ''].join(' ').trim();
+  if(!text){ toast('บทความนี้ไม่มีข้อความสำหรับอ่านออกเสียง'); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'th-TH'; u.rate = 1; u.pitch = 1;
+  const th = speechSynthesis.getVoices().find(v => (v.lang || '').toLowerCase().indexOf('th') === 0);
+  if(th) u.voice = th;
+  u.onend = () => listenBtnUI(false);
+  u.onerror = () => { listenBtnUI(false); toast('ไม่พบชุดเสียงภาษาไทยในเครื่องนี้ ลองติดตั้งชุดเสียงไทยแล้วลองอีกครั้ง'); };
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+  listenBtnUI(true);
+  toast('เริ่มอ่านบทความออกเสียงแล้ว 🔊 กดปุ่มเดิมเพื่อหยุด');
+}
+window.addEventListener('pagehide', () => { if('speechSynthesis' in window) speechSynthesis.cancel(); });
+
+/* ---------- รีเฟรชเนื้อหาจริง ---------- */
+function swRefresh(){
+  return new Promise(res => {
+    if(!(navigator.serviceWorker && navigator.serviceWorker.controller)){ res(false); return; }
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => { if(e.data === 'pg-refreshed') res(true); };
+    setTimeout(() => res(false), 8000);
+    navigator.serviceWorker.controller.postMessage('pg-refresh', [ch.port2]);
+  });
+}
+async function checkUpdates(){
+  toast('กำลังโหลดเนื้อหาใหม่จากแหล่งจริง…');
+  $('#home-content').innerHTML = skeletonHTML();
+  const fresh = await refreshFeeds(items => applyPool(items, true)).catch(() => []);
+  if(fresh.length){
+    applyPool(fresh, true);
+    renderHome();
+    toast('อัปเดตแล้ว ✅ ได้เนื้อหาจริง ' + fresh.length + ' เรื่อง');
+  } else if(poolReady()){
+    renderHome();
+    toast('โหลดเพิ่มไม่สำเร็จ — แสดงเนื้อหาที่มีอยู่');
+  } else {
+    renderHome();
+  }
+  swRefresh().catch(() => {});
+}
+
+/* ---------- ศูนย์แจ้งเตือน (จากเนื้อหาจริงที่ยังไม่ได้ดู) ---------- */
+function seedNotifs(){
+  if(!Array.isArray(S.notifs)) S.notifs = [];
+  const seen = seenSet();
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const fresh = POOL.filter(i => i.ts > Date.now() - 36*3600e3 && !seen.has(i.id)).sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 4);
+  fresh.forEach(i => {
+    const k = 'fresh-' + i.id + '-' + dayKey;
+    if(!S.notifs.some(n => n.k === k)){
+      S.notifs.unshift({k, id: i.id, title: 'มีเนื้อหาใหม่ในหมวด' + CATS[i.cat].name, body: i.title, ts: i.ts || Date.now(), read: false});
+    }
+  });
+  if(S.hist.length === 0 && !S.notifs.some(n => n.k === 'welcome')){
+    S.notifs.unshift({k: 'welcome', id: null, title: 'ยินดีต้อนรับสู่ PageGo 👋', body: 'เริ่มสำรวจเนื้อหาจริงจากแหล่งทั่วโลกได้เลย ระบบจะเรียนรู้ความสนใจของคุณและแนะนำสิ่งที่ตรงใจขึ้นเรื่อย ๆ', ts: Date.now(), read: false});
+  }
+  S.notifs = S.notifs.slice(0, 20);
+  save();
+}
+function unreadCount(){ return (S.notifs || []).filter(n => !n.read).length; }
+function updateBell(){
+  const dot = $('#bell-dot'); if(!dot) return;
+  dot.style.display = unreadCount() > 0 ? '' : 'none';
+}
+function renderNotifs(){
+  const el = $('#notif-list');
+  const list = S.notifs || [];
+  if(!list.length){
+    el.innerHTML = `<div class="empty"><div class="em">🔔</div><p>ไม่มีการแจ้งเตือน<br>การแจ้งเตือนจะเกิดขึ้นเมื่อมีเนื้อหาใหม่ที่คุณยังไม่ได้ดู</p></div>`;
+    return;
+  }
+  el.innerHTML = list.map((n, idx) => `<div class="nrow ${n.read ? '' : 'unread'}" data-act="notif-open" data-idx="${idx}">
+    <div class="nic">${n.id != null && byId[n.id] ? CATS[byId[n.id].cat].icon : '👋'}</div>
+    <div class="nt"><b>${esc(n.title)}</b><p>${esc(n.body)}</p><div class="ntime">${timeAgo(n.ts)}</div></div></div>`).join('');
+}
+function openNotif(){ renderNotifs(); $('#notif').classList.add('show'); }
+function closeNotif(){ $('#notif').classList.remove('show'); }
+
+/* ---------- search (จริงผ่าน HN Algolia + ค้นในคลังที่โหลดไว้) ---------- */
+let searchItemsCache = [];
+function registerSearchItems(){ searchItemsCache.forEach(registerItem); }
+function localSearch(q){
+  q = q.toLowerCase();
+  return POOL.filter(i => (i.title + ' ' + i.desc + ' ' + (i.tags || []).join(' ') + ' ' + i.site).toLowerCase().includes(q));
+}
+async function remoteSearch(q){
+  try{
+    const d = await fetchJSON(HNSEARCH + '?query=' + encodeURIComponent(q) + '&tags=story&hitsPerPage=20', 9000);
+    return (d.hits || []).filter(h => h.title || h.story_title).map(normHN);
+  }catch(e){ return []; }
+}
+function renderSearchDefault(){
+  const hot = [...POOL].sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 6);
+  const kws = [];
+  hot.forEach(i => (i.tags || []).slice(0, 1).concat([i.title.split(/[-:|]/)[0]]).forEach(w => {
+    const t = String(w).trim().toLowerCase();
+    if(t && t.length > 2 && t.length < 24 && !kws.includes(t)) kws.push(t);
+  }));
+  const kw = kws.slice(0, 8).map(t => `<button class="chip" data-act="kw" data-kw="${esc(t)}">🔥 ${esc(t)}</button>`).join('');
+  const cats = Object.keys(CATS).map(k => `<button class="chip" data-act="cat-kw" data-cat="${k}">${CATS[k].icon} ${CATS[k].name}</button>`).join('');
+  const rec = S.recent.length ? S.recent.map(r => `<button class="chip" data-act="kw" data-kw="${esc(r)}">🕘 ${esc(r)}</button>`).join('') +
+    `<button class="chip" data-act="recent-clear" style="color:var(--accent);font-weight:700">ล้างประวัติค้นหา</button>` : '';
+  $('#search-body').innerHTML = `
+    ${rec ? `<div class="grp">ประวัติการค้นหา</div><div class="kw">${rec}</div>` : ''}
+    <div class="grp">คำค้นยอดนิยม (จากเนื้อหาจริง)</div><div class="kw">${kw}</div>
+    <div class="grp">ค้นหาตามหมวดหมู่</div><div class="kw">${cats}</div>
+    <div class="pgsub">การค้นหาทำงานกับฐานข้อมูล Hacker News ทั่วโลก พร้อมค้นในคลังเนื้อหาที่แอปโหลดไว้</div>`;
+}
+let searchSeq = 0;
+async function doSearch(q, record){
+  q = (q || '').trim();
+  const body = $('#search-body');
+  if(!q){ $('#qclear').style.display = 'none'; renderSearchDefault(); return; }
+  $('#qclear').style.display = 'block';
+  if(record && !S.recent.includes(q)){ S.recent.unshift(q); S.recent = S.recent.slice(0, 8); save(); }
+  const seq = ++searchSeq;
+  body.innerHTML = `<div class="grp">กำลังค้นหา “${esc(q)}”…</div><div style="padding:0 16px">${skeletonList()}</div>`;
+  const [remote, local] = await Promise.all([remoteSearch(q), Promise.resolve(localSearch(q))]);
+  if(seq !== searchSeq) return;
+  const seen = {}; const res = [];
+  local.concat(remote).forEach(i => { if(!seen[i.id]){ seen[i.id] = 1; res.push(i); } });
+  searchItemsCache = res.slice(0, 30);
+  registerSearchItems();
+  body.innerHTML = res.length
+    ? `<div class="grp">พบ ${res.length} เนื้อหาสำหรับ “${esc(q)}”</div><div style="padding:0 16px 8px">${searchItemsCache.map(i => rowHTML(i, q)).join('')}</div>`
+    : `<div class="empty"><div class="em">🔍</div><p>ไม่พบผลลัพธ์สำหรับ “${esc(q)}”<br>ลองคำอื่น หรือเลือกคำค้นยอดนิยมด้านบน</p></div>`;
+}
+function skeletonList(){
+  let rows = '';
+  for(let x = 0; x < 4; x++) rows += `<div class="lrow"><div class="skel skel-thumb"></div><div class="tt" style="flex:1"><div class="skel skel-l1"></div><div class="skel skel-l2"></div></div></div>`;
+  return rows;
+}
+
+/* ---------- history ---------- */
+function renderHistory(){
+  const el = $('#history-body');
+  $('#hist-count').textContent = S.hist.length ? S.hist.length + ' รายการ' : '';
+  $('#hist-clear').style.display = S.hist.length ? '' : 'none';
+  if(!S.hist.length){
+    el.innerHTML = `<div class="empty"><div class="em">🕐</div><p>ยังไม่มีประวัติการดู<br>เริ่มสำรวจเนื้อหาได้เลย เราจะจดจำสิ่งที่คุณดูล่าสุดไว้ที่นี่</p><button data-act="go-home">ไปหน้าแรก</button></div>`;
+    return;
+  }
+  const oneDay = 864e5, now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const groups = {'วันนี้':[], 'เมื่อวาน':[], 'ก่อนหน้านี้':[]};
+  S.hist.forEach(h => {
+    if(h.ts >= startToday) groups['วันนี้'].push(h);
+    else if(h.ts >= startToday - oneDay) groups['เมื่อวาน'].push(h);
+    else groups['ก่อนหน้านี้'].push(h);
+  });
+  let h = '';
+  for(const g in groups){
+    if(!groups[g].length) continue;
+    h += `<div class="grp">${g}</div>` + groups[g].map(x => {
+      if(!x.snap) return '';
+      registerItem(x.snap);
+      return rowHTML(x.snap, null, `<span class="lmeta" style="flex:0 0 auto"><span>ดูเมื่อ ${timeAgo(x.ts)}</span></span>`);
+    }).join('');
+  }
+  el.innerHTML = `<div style="padding:0 16px 8px">${h}</div>`;
+}
+let pend = null;
+function confirmTap(btn, fn){
+  const key = btn.dataset.act;
+  if(pend && pend.key === key){ pend = null; fn(); return; }
+  pend = {key, exp: Date.now() + 3000};
+  toast('แตะอีกครั้งเพื่อยืนยัน');
+  setTimeout(() => { if(pend && pend.key === key) pend = null; }, 3100);
+}
+
+/* ---------- favorites ---------- */
+function renderFavs(){
+  const el = $('#favs-body');
+  $('#fav-count').textContent = S.fav.length ? S.fav.length + ' รายการ' : '';
+  if(!S.fav.length){
+    el.innerHTML = `<div class="empty"><div class="em">🤍</div><p>ยังไม่มีเนื้อหาในรายการโปรด<br>กด ❤️ ถูกใจในหน้าเนื้อหา เพื่อเก็บไว้อ่านภายหลัง</p><button data-act="go-home">สำรวจเนื้อหา</button></div>`;
+    return;
+  }
+  S.fav.forEach(registerItem);
+  el.innerHTML = `<div style="padding:0 16px 8px">` + S.fav.map(i => rowHTML(i, null, `<button class="xbtn" data-act="unfav" data-id="${esc(i.id)}" title="เอาออก">✕</button>`)).join('') + `</div>`;
+}
+
+/* ---------- me ---------- */
+function renderMe(){
+  const stats = `<div class="me-card"><div class="me-top">
+      <div class="avatar">🙂</div>
+      <div><b>ผู้ใช้ PageGo</b><div class="sub">เข้าใช้งานด้วยเครื่องนี้ · ข้อมูลเก็บไว้ในเบราว์เซอร์ของคุณเท่านั้น</div></div></div>
+    <div class="me-stats">
+      <div><b>${S.hist.length}</b><span>ดูแล้ว</span></div>
+      <div><b>${S.fav.length}</b><span>รายการโปรด</span></div>
+      <div><b>${S.recent.length}</b><span>คำค้นล่าสุด</span></div>
+      <div><b>${POOL.length}</b><span>เนื้อหาในคลัง</span></div>
+    </div></div>`;
+  const ints = Object.entries(S.int).sort((a,b) => b[1]-a[1]).slice(0,3)
+    .map(([k,v]) => `${CATS[k] ? CATS[k].name : k} (${v})`).join(', ');
+  $('#me-body').innerHTML = stats + `
+    <div class="grp">การแนะนำส่วนตัว</div>
+    ${ints ? `<div class="hint" style="margin:0 16px 6px">ความสนใจของคุณ: ${esc(ints)}</div>` : `<div class="hint" style="margin:0 16px 6px">ยังไม่มีข้อมูลความสนใจ — ยิ่งใช้งาน ยิ่งแนะนำตรงใจ</div>`}
+    <div class="set">
+      <div class="row" data-act="reset-int"><span class="em">♻️</span><div class="grow">รีเซ็ตการแนะนำส่วนตัว<div class="sub">ล้างคะแนนความสนใจทั้งหมด ระบบจะเริ่มเรียนรู้ใหม่</div></div></div>
+      <div class="row" data-act="theme"><span class="em">🌗</span><div class="grow">โหมดมืด (Dark mode)<div class="sub">สลับธีมสีของแอป</div></div><div class="sw ${S.theme==='dark'?'on':''}" id="sw-theme"></div></div>
+    </div>
+    <div class="grp">ข้อมูลการใช้งาน</div>
+    <div class="set">
+      <div class="row" data-act="clear-hist"><span class="em">🧹</span><div class="grow">ล้างประวัติการดู</div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+      <div class="row" data-act="clear-favs"><span class="em">🗑️</span><div class="grow">ล้างรายการโปรด</div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+    </div>
+    <div class="grp">แอปและแหล่งเนื้อหา</div>
+    <div class="set">
+      <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+      <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+    </div>
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.0.0</div>`;
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const nav = e.target.closest('[data-tab]');
+  if(nav){ switchTab(nav.dataset.tab); return; }
+  const el = e.target.closest('[data-act]');
+  if(!el) return;
+  const act = el.dataset.act, id = el.dataset.id;
+  switch(act){
+    case 'open': openDetail(id); break;
+    case 'cat': setCat(el.dataset.cat); break;
+    case 'cat-all': setCat('all'); break;
+    case 'cat-kw': switchTab('home'); setCat(el.dataset.cat); break;
+    case 'goto-search': switchTab('search'); $('#q').focus(); break;
+    case 'refresh': checkUpdates(); break;
+    case 'bell': openNotif(); break;
+    case 'notif-close': closeNotif(); break;
+    case 'notif-clear': S.notifs = []; save(); updateBell(); renderNotifs(); break;
+    case 'notif-open': {
+      const n = (S.notifs || [])[+el.dataset.idx];
+      if(!n) break;
+      if(!n.read){ n.read = true; save(); updateBell(); }
+      if(n.id != null && byId[n.id]){ closeNotif(); openDetail(String(n.id)); }
+      else renderNotifs();
+      break;
+    }
+    case 'trend-toggle': S.trendAll = !S.trendAll; save(); renderHome(); break;
+    case 'fav': toggleFav(id); break;
+    case 'unfav': toggleFav(id); break;
+    case 'd-close': closeDetail(); break;
+    case 'd-share': shareCur(); break;
+    case 'listen': toggleListen(); break;
+    case 'copy-link': if(cur) copyText(cur.url); break;
+    case 'kw': $('#q').value = el.dataset.kw; doSearch(el.dataset.kw, true); break;
+    case 'recent-clear': S.recent = []; save(); renderSearchDefault(); break;
+    case 'go-home': switchTab('home'); break;
+    case 'reset-int': S.int = {}; save(); toast('รีเซ็ตการแนะนำส่วนตัวแล้ว'); renderMe(); break;
+    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); renderMe(); break;
+    case 'hist-clear': confirmTap(el, () => { S.hist = []; save(); renderHistory(); toast('ล้างประวัติการดูแล้ว'); }); break;
+    case 'clear-hist': confirmTap(el, () => { S.hist = []; save(); renderMe(); toast('ล้างประวัติการดูแล้ว'); }); break;
+    case 'clear-favs': confirmTap(el, () => { S.fav = []; save(); renderMe(); toast('ล้างรายการโปรดแล้ว'); }); break;
+    case 'install-app': doInstall(); break;
+    case 'about-src': toast('เนื้อหาจริงจาก Dev.to API และ Hacker News (HN Algolia) — อัปเดตอัตโนมัติทุกครั้งที่เปิดแอป'); break;
+  }
+});
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  if($('#notif').classList.contains('show')) closeNotif();
+  else closeDetail();
+});
+$('#q').addEventListener('input', e => doSearch(e.target.value));
+$('#q').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.target.blur(); doSearch(e.target.value, true); } });
+$('#qclear').addEventListener('click', () => { $('#q').value = ''; doSearch(''); $('#q').focus(); });
+
+/* ---------- PWA install & offline ---------- */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
+window.addEventListener('appinstalled', () => { deferredPrompt = null; toast('ติดตั้ง PageGo สำเร็จ 🎉 ไอคอนอยู่ที่หน้าจอหลัก'); });
+function doInstall(){
+  if(deferredPrompt){
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => { deferredPrompt = null; }).catch(() => { deferredPrompt = null; });
+  }else if(/iPhone|iPad|iPod/.test(navigator.userAgent)){
+    toast('iOS: กดปุ่มแชร์ ▲ แล้วเลือก "เพิ่มลงใน Home Screen"');
+  }else{
+    toast('Android Chrome: เมนู ⋮ มุมขวาบน แล้วเลือก "เพิ่มไว้ในหน้าจอหลัก"');
+  }
+}
+if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+
+/* ---------- init ---------- */
+function hideSplash(){
+  const sp = $('#splash'); if(!sp) return;
+  sp.classList.add('off');
+  setTimeout(() => { const x = $('#splash'); if(x) x.remove(); }, 600);
+}
+function applyHash(){
+  const h = location.hash;
+  if(h.indexOf('#/a/') === 0){
+    const id = h.slice(4);
+    registerSearchItems();
+    if(byId[id]) openArticle(byId[id]);
+  }
+}
+(async function init(){
+  applyTheme();
+  renderChips();
+  renderSearchDefault();
+  seedNotifs();
+  updateBell();
+  renderHome();
+  try{
+    await loadFeeds(false);
+    seedNotifs(); updateBell();
+    renderHome();
+    applyHash();
+    toast('โหลดเนื้อหาจริงแล้ว ✅ ' + POOL.length + ' เรื่องจาก Dev.to');
+  }catch(err){
+    $('#home-content').innerHTML = errorHTML();
+    toast('เชื่อมต่อแหล่งเนื้อหาไม่สำเร็จ');
+  }
+  if(document.readyState === 'complete') hideSplash();
+  else window.addEventListener('load', hideSplash);
+  setTimeout(hideSplash, 6000);
+})();

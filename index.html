@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V3.0.0</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#5b5fe9">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PageGo">
+<meta name="description" content="PageGo — เครื่องมือรวบรวมและค้นพบเนื้อหาจริงจากแหล่งทั่วโลก: หมวดหมู่ อันดับฮิต ค้นหา ประวัติการดู รายการโปรด ติดตั้งเป็นแอปและใช้งานออฟไลน์ได้">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div class="splash" id="splash">
+    <div class="big">P</div>
+    <h1>PageGo</h1>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V3.0.0</p>
+    <div class="dot"></div>
+  </div>
+
+  <main class="screen on" id="scr-home">
+    <div class="home-top">
+      <div class="hdr">
+        <div class="hdr-row">
+          <div class="logo">P</div>
+          <div class="brand"><b>PageGo</b><span>ค้นพบเนื้อหาจริงจากแหล่งทั่วโลก · V3.0.0</span></div>
+          <div class="hdr-ic">
+            <button class="icbtn" data-act="refresh" title="โหลดเนื้อหาใหม่"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>
+            <button class="icbtn" data-act="bell" title="แจ้งเตือน"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg><i class="dot" id="bell-dot"></i></button>
+          </div>
+        </div>
+        <div class="searchbar" data-act="goto-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>ค้นหาเนื้อหาจากทั่วโลก…</span></div>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div id="home-content"></div>
+  </main>
+
+  <main class="screen" id="scr-search">
+    <div class="pgttl">ค้นหา</div>
+    <div class="searchwrap">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="พิมพ์คำที่ต้องการค้นหา…" autocomplete="off">
+      <button id="qclear" title="ล้าง">✕</button>
+    </div>
+    <div id="search-body"></div>
+  </main>
+
+  <main class="screen" id="scr-history">
+    <div class="pgttl-row"><div class="pgttl">ประวัติการดู <small id="hist-count"></small></div><button class="linkbtn" id="hist-clear" data-act="hist-clear">ล้างทั้งหมด</button></div>
+    <div id="history-body"></div>
+  </main>
+
+  <main class="screen" id="scr-favs">
+    <div class="pgttl">รายการโปรด <small id="fav-count"></small></div>
+    <div id="favs-body"></div>
+  </main>
+
+  <main class="screen" id="scr-me">
+    <div class="pgttl">ฉัน</div>
+    <div id="me-body"></div>
+  </main>
+
+  <nav class="nav" id="nav">
+    <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 10.6 12 3.4l9 7.2V20a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 20Z"/><path d="M9.5 21.5v-6h5v6"/></svg><span>หน้าแรก</span></button>
+    <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>ค้นหา</span></button>
+    <button data-tab="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.2v5l3.3 2"/></svg><span>ประวัติ</span></button>
+    <button data-tab="favs"><svg viewBox="0 0 24 24"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.7A4.6 4.6 0 0 1 8.2 5c1.6 0 3 .8 3.8 2 .8-1.2 2.2-2 3.8-2a4.6 4.6 0 0 1 4.7 4.7c0 3.9-3.7 7.2-8.5 10.6Z"/></svg><span>โปรด</span></button>
+    <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"/></svg><span>ฉัน</span></button>
+  </nav>
+
+  <div class="detail" id="detail">
+    <div class="d-top">
+      <button class="icbtn" data-act="d-close" title="กลับ"><svg viewBox="0 0 24 24"><path d="m15 4.5-7.5 7.5L15 19.5"/></svg></button>
+      <div class="sp"></div>
+      <button class="icbtn" data-act="d-share" title="แชร์"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="m8.4 10.8 6.8-4M8.4 13.2l6.8 4"/></svg></button>
+    </div>
+    <div class="d-hero" id="d-hero"></div>
+    <div class="d-body" id="d-body"></div>
+    <div class="d-bar">
+      <button class="fb" id="d-fav" data-act="fav"><svg viewBox="0 0 24 24"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.7A4.6 4.6 0 0 1 8.2 5c1.6 0 3 .8 3.8 2 .8-1.2 2.2-2 3.8-2a4.6 4.6 0 0 1 4.7 4.7c0 3.9-3.7 7.2-8.5 10.6Z"/></svg><span id="d-fav-n">ถูกใจ</span></button>
+      <button class="fb" id="d-listen" data-act="listen"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L13 19V5L7.5 9.5H4Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9.3 9.3 0 0 1 0 13"/></svg><span id="d-listen-n">ฟังบทความ</span></button>
+      <button class="fb" id="d-link" data-act="copy-link"><svg viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5"/><path d="m11 6.5 2.2-2.2a4 4 0 0 1 5.7 5.7L16.6 12.3"/><path d="m13 17.5-2.2 2.2a4 4 0 0 1-5.7-5.7l2.3-2.3"/></svg><span id="d-link-n">คัดลอกลิงก์</span></button>
+    </div>
+  </div>
+
+  <div class="notif" id="notif">
+    <div class="n-top">
+      <b>การแจ้งเตือน</b>
+      <span class="link" data-act="notif-clear">ล้างทั้งหมด</span>
+      <button class="icbtn" data-act="notif-close" title="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="n-list" id="notif-list"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+<script src="app.js" defer></script>
+</body>
+</html>
