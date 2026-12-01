@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V3.3.0</title>
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V3.4.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#5b5fe9">
 <meta name="mobile-web-app-capable" content="yes">
@@ -281,6 +281,17 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .pedit-av button{aspect-ratio:1;border:1.5px solid transparent;background:var(--card2);border-radius:9px;font-size:15px;cursor:pointer;padding:0;line-height:1}
 .pedit-av button.on{border-color:var(--primary);background:rgba(91,95,233,.16)}
 .pedit-grp{font-size:11.5px;color:var(--muted);font-weight:700;margin:6px 0 10px;letter-spacing:.3px}
+/* ---------- รูปโปรไฟล์จากเครื่อง ---------- */
+.avatar .av-img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+#hdr-av{overflow:hidden}
+#hdr-av .av-img{width:23px;height:23px;border-radius:50%;object-fit:cover;display:block}
+.pe-photo-prev{min-height:4px}
+.pe-photo-wrap{position:relative;width:78px;height:78px;margin:0 auto 10px}
+.pe-photo{width:78px;height:78px;border-radius:50%;object-fit:cover;display:block;border:2.5px solid var(--primary);box-shadow:0 4px 12px rgba(91,95,233,.3)}
+.pe-photo-del{position:absolute;top:-3px;right:-3px;width:24px;height:24px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.pe-photobtns{display:flex;justify-content:center;margin:2px 0 12px}
+.pe-upbtn{border:1.5px dashed rgba(91,95,233,.45);background:rgba(91,95,233,.07);color:var(--primary);font-weight:700;font-size:12.5px;padding:9px 18px;border-radius:14px;cursor:pointer}
+.pe-upbtn:active{transform:scale(.97);background:rgba(91,95,233,.14)}
 /* ---------- ปุ่มในหน้าโปรไฟล์ ---------- */
 .wbtn{display:block;width:calc(100% - 32px);margin:10px 16px 0;border:none;background:linear-gradient(135deg,var(--primary),var(--primary2));color:#fff;font-weight:800;font-size:13.5px;padding:12px;border-radius:14px;cursor:pointer;box-shadow:0 6px 16px rgba(91,95,233,.3)}
 .wbtn.ghost{background:var(--card);color:var(--accent);box-shadow:var(--shadow);border:1px solid var(--line);font-weight:700}
@@ -301,7 +312,7 @@ html[data-font=l] .d-article{font-size:16px;line-height:1.95}
   <div class="splash" id="splash">
     <div class="big">P</div>
     <h1>PageGo</h1>
-    <p>ค้นพบเนื้อหาที่คุณชอบ · V3.3.0</p>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V3.4.0</p>
     <div class="dot"></div>
   </div>
 
@@ -310,7 +321,7 @@ html[data-font=l] .d-article{font-size:16px;line-height:1.95}
       <div class="hdr">
         <div class="hdr-row">
           <div class="logo">P</div>
-          <div class="brand"><b>PageGo</b><span>ค้นพบเนื้อหาจริงจากแหล่งทั่วโลก · V3.3.0</span></div>
+          <div class="brand"><b>PageGo</b><span>ค้นพบเนื้อหาจริงจากแหล่งทั่วโลก · V3.4.0</span></div>
           <div class="hdr-ic">
             <button class="icbtn avbtn" data-act="hdr-user" id="hdr-av" title="บัญชีของฉัน / เข้าสู่ระบบ">👤</button>
             <button class="icbtn" data-act="refresh" title="โหลดเนื้อหาใหม่"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>
@@ -406,6 +417,9 @@ html[data-font=l] .d-article{font-size:16px;line-height:1.95}
     <div class="auth-card">
       <button class="icbtn auth-x" data-act="pedit-close" title="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       <h2 class="pedit-t">แก้ไขโปรไฟล์</h2>
+      <div class="pe-photo-prev" id="pe-photo-prev"></div>
+      <div class="pe-photobtns"><button type="button" class="pe-upbtn" data-act="pe-photo">📷 ใส่รูปจากเครื่อง</button></div>
+      <input type="file" id="pe-file" accept="image/*" hidden>
       <div class="pedit-av" id="pedit-av"></div>
       <label class="af"><span>ชื่อที่แสดง</span><input id="pe-name" maxlength="30" placeholder="ชื่อของคุณ"></label>
       <label class="af"><span>ชีวประวัติ (สั้น ๆ)</span><textarea id="pe-bio" rows="2" maxlength="90" placeholder="เล่าเกี่ยวกับตัวคุณ…"></textarea></label>
@@ -548,7 +562,11 @@ function applyFontSize(){ document.documentElement.dataset.font = S.fontSize || 
 function applyAuthUI(){
   const u = curUser();
   const b = $('#hdr-av');
-  if(b) b.textContent = u ? (u.avatar || '🙂') : '👤';
+  if(b) b.innerHTML = u ? avatarHTML(u) : '👤';
+}
+/* แสดงอวตาร: รูปจากเครื่องมาก่อน ถ้าไม่มีใช้อิโมจิ */
+function avatarHTML(u){
+  return (u && u.photo) ? `<img class="av-img" src="${u.photo}" alt="">` : esc((u && u.avatar) || '🙂');
 }
 
 /* ---------- content pool (real fetched articles) ---------- */
@@ -1450,7 +1468,7 @@ function renderMe(){
   let top;
   if(u){
     top = `<div class="me-card"><div class="me-top">
-      <div class="avatar">${esc(u.avatar || '🙂')}</div>
+      <div class="avatar">${avatarHTML(u)}</div>
       <div style="min-width:0;flex:1"><b>${esc(u.name)}</b><div class="sub">${esc(u.email)}</div>
       ${u.bio ? `<div class="sub">${esc(u.bio)}</div>` : ''}
       <div class="sub">สมาชิกเมื่อ ${fmtDT(u.joined).split(' ').slice(0,3).join(' ')}</div></div>
@@ -1496,7 +1514,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.3.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.4.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
@@ -1543,9 +1561,11 @@ async function doAuthGo(){
 }
 /* แก้ไขโปรไฟล์ */
 let peAvatar = '🙂';
+let pePhoto = '';
 function openPedit(){
   const u = curUser(); if(!u) return;
   peAvatar = u.avatar || '🙂';
+  pePhoto = u.photo || '';
   $('#pe-name').value = u.name || '';
   $('#pe-bio').value = u.bio || '';
   $('#pe-cur').value = ''; $('#pe-new').value = '';
@@ -1555,9 +1575,44 @@ function openPedit(){
 }
 function closePedit(){ const p = $('#pedit'); if(p) p.classList.remove('show'); }
 function renderPeditAv(){
-  const box = $('#pedit-av'); if(!box) return;
-  box.innerHTML = AVATARS.map(a => `<button type="button" class="${a === peAvatar ? 'on' : ''}" data-act="avatar-pick" data-av="${a}">${a}</button>`).join('');
+  const box = $('#pedit-av');
+  if(box) box.innerHTML = AVATARS.map(a => `<button type="button" class="${!pePhoto && a === peAvatar ? 'on' : ''}" data-act="avatar-pick" data-av="${a}">${a}</button>`).join('');
+  const pv = $('#pe-photo-prev');
+  if(pv) pv.innerHTML = pePhoto
+    ? `<div class="pe-photo-wrap"><img class="pe-photo" src="${pePhoto}" alt="รูปโปรไฟล์จากเครื่อง"><button type="button" class="pe-photo-del" data-act="pe-photo-del" title="ลบรูปจากเครื่อง">✕</button></div>`
+    : '';
 }
+/* รูปโปรไฟล์จากเครื่อง — ครอบกึ่งกลางเป็นจัตุรัส 128×128 (JPEG ~3KB) แล้วเก็บเป็น data URL ในบัญชี */
+function fileToPhoto(file){
+  if(!file) return;
+  if(!/^image\//.test(file.type || '')){ toast('เลือกไฟล์รูปภาพ (JPG / PNG / WebP)'); return; }
+  const fr = new FileReader();
+  fr.onerror = () => toast('อ่านไฟล์ไม่สำเร็จ ลองไฟล์อื่น');
+  fr.onload = () => {
+    const img = new Image();
+    img.onerror = () => toast('เปิดรูปนี้ไม่ได้ ลองไฟล์อื่น');
+    img.onload = () => {
+      try{
+        const s = Math.min(img.width, img.height);
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        c.getContext('2d').drawImage(img, (img.width - s)/2, (img.height - s)/2, s, s, 0, 0, 128, 128);
+        pePhoto = c.toDataURL('image/jpeg', 0.85);
+        renderPeditAv();
+        toast('ใส่รูปแล้ว — กด "บันทึกโปรไฟล์" เพื่อใช้งาน ✅');
+      }catch(e){ toast('ประมวลผลรูปไม่สำเร็จ'); }
+    };
+    img.src = String(fr.result || '');
+  };
+  fr.readAsDataURL(file);
+}
+document.addEventListener('change', e => {
+  if(e.target && e.target.id === 'pe-file'){
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if(f) fileToPhoto(f);
+  }
+});
 async function savePedit(){
   const u = curUser(); if(!u) return;
   const err = $('#pe-err');
@@ -1574,7 +1629,7 @@ async function savePedit(){
     if(newPw.length < 6){ err.textContent = 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร'; return; }
     t.pass = await hashPass(newPw);
   }
-  t.name = name; t.bio = bio; t.avatar = peAvatar;
+  t.name = name; t.bio = bio; t.avatar = peAvatar; t.photo = pePhoto || '';
   writeUsers(users);
   applyAuthUI();
   closePedit();
@@ -1647,7 +1702,9 @@ document.addEventListener('click', e => {
     case 'edit-profile': openPedit(); break;
     case 'pedit-close': closePedit(); break;
     case 'pedit-save': savePedit(); break;
-    case 'avatar-pick': peAvatar = el.dataset.av || peAvatar; renderPeditAv(); break;
+    case 'avatar-pick': peAvatar = el.dataset.av || peAvatar; pePhoto = ''; renderPeditAv(); break;
+    case 'pe-photo': { const f = $('#pe-file'); if(f) f.click(); break; }
+    case 'pe-photo-del': pePhoto = ''; renderPeditAv(); break;
     case 'del-account': confirmTap(el, deleteAccount); break;
     case 'hist-clear': confirmTap(el, () => { S.hist = []; save(); renderHistory(); toast('ล้างประวัติการดูแล้ว'); }); break;
     case 'clear-hist': confirmTap(el, () => { S.hist = []; save(); renderMe(); toast('ล้างประวัติการดูแล้ว'); }); break;

@@ -265,6 +265,17 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .pedit-av button{aspect-ratio:1;border:1.5px solid transparent;background:var(--card2);border-radius:9px;font-size:15px;cursor:pointer;padding:0;line-height:1}
 .pedit-av button.on{border-color:var(--primary);background:rgba(91,95,233,.16)}
 .pedit-grp{font-size:11.5px;color:var(--muted);font-weight:700;margin:6px 0 10px;letter-spacing:.3px}
+/* ---------- รูปโปรไฟล์จากเครื่อง ---------- */
+.avatar .av-img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+#hdr-av{overflow:hidden}
+#hdr-av .av-img{width:23px;height:23px;border-radius:50%;object-fit:cover;display:block}
+.pe-photo-prev{min-height:4px}
+.pe-photo-wrap{position:relative;width:78px;height:78px;margin:0 auto 10px}
+.pe-photo{width:78px;height:78px;border-radius:50%;object-fit:cover;display:block;border:2.5px solid var(--primary);box-shadow:0 4px 12px rgba(91,95,233,.3)}
+.pe-photo-del{position:absolute;top:-3px;right:-3px;width:24px;height:24px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.pe-photobtns{display:flex;justify-content:center;margin:2px 0 12px}
+.pe-upbtn{border:1.5px dashed rgba(91,95,233,.45);background:rgba(91,95,233,.07);color:var(--primary);font-weight:700;font-size:12.5px;padding:9px 18px;border-radius:14px;cursor:pointer}
+.pe-upbtn:active{transform:scale(.97);background:rgba(91,95,233,.14)}
 /* ---------- ปุ่มในหน้าโปรไฟล์ ---------- */
 .wbtn{display:block;width:calc(100% - 32px);margin:10px 16px 0;border:none;background:linear-gradient(135deg,var(--primary),var(--primary2));color:#fff;font-weight:800;font-size:13.5px;padding:12px;border-radius:14px;cursor:pointer;box-shadow:0 6px 16px rgba(91,95,233,.3)}
 .wbtn.ghost{background:var(--card);color:var(--accent);box-shadow:var(--shadow);border:1px solid var(--line);font-weight:700}
