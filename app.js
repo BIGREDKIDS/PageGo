@@ -191,6 +191,157 @@ async function fetchArticleBody(i){
   return html;
 }
 
+/* ---------- ระบบแปลภาษา (อ่านฉบับแปลไทยในแอป) ---------- */
+const TR_KEY = 'pg_tr_v1';
+const TR_TTL = 7 * 864e5;
+function readTrCache(){
+  try{ return JSON.parse(localStorage.getItem(TR_KEY) || '{}'); }catch(e){ return {}; }
+}
+function writeTrCache(id, html){
+  try{
+    const c = readTrCache();
+    c[id] = {ts: Date.now(), html};
+    const keys = Object.keys(c);
+    if(keys.length > 10){
+      keys.sort((a,b) => (c[a].ts || 0) - (c[b].ts || 0)).slice(0, keys.length - 10).forEach(k => delete c[k]);
+    }
+    localStorage.setItem(TR_KEY, JSON.stringify(c));
+  }catch(e){}
+}
+async function gTranslate(text, tries){
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=th&dt=t&q=' + encodeURIComponent(text);
+  for(let a = 0; a < tries; a++){
+    try{
+      const d = await fetchJSON(url, 15000);
+      const segs = ((d && d[0]) || []).map(s => (s && s[0]) || '').join('');
+      if(segs) return segs;
+      throw new Error('empty translation');
+    }catch(e){
+      if(a === tries - 1) throw e;
+      await sleep(1200 * (a + 1));
+    }
+  }
+}
+async function mmTranslate(text){
+  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text.slice(0, 460)) + '&langpair=en|th';
+  const d = await fetchJSON(url, 12000);
+  const t = (d && d.responseData && d.responseData.translatedText) || '';
+  if(!t || /MYMEMORY WARNING/i.test(t)) throw new Error('mm unavailable');
+  return t;
+}
+async function translateText(text){
+  try{ return await gTranslate(text, 2); }
+  catch(e){
+    if(text.length <= 440){ try{ return await mmTranslate(text); }catch(e2){} }
+    throw e;
+  }
+}
+function isSkipBlock(el){
+  const t = el.tagName;
+  return t === 'PRE' || t === 'CODE' || !!el.closest('pre');
+}
+function collectBlocks(root){
+  const sel = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, summary, .cm-b, .art-story';
+  return Array.from(root.querySelectorAll(sel)).filter(el => {
+    if(isSkipBlock(el)) return false;
+    if(el.querySelector(sel)) return false; /* มีบล็อกลูก — แปลที่บล็อกลูกแทน */
+    const t = (el.textContent || '').trim();
+    return t.length > 2 && /[A-Za-z\u00C0-\u024F]/.test(t); /* ข้ามบล็อกตัวเลข/สัญลักษณ์ล้วน */
+  });
+}
+let trOn = false;
+let trBusy = false;
+let origHTML = '';
+function trBtnUI(){
+  const b = $('#d-tr'); if(!b) return;
+  b.classList.toggle('on', trOn);
+  $('#d-tr-n').textContent = trBusy ? 'กำลังแปล…' : (trOn ? 'ฉบับต้นฉบับ' : 'แปลไทย');
+}
+async function runTranslate(){
+  if(trBusy || !cur) return;
+  const box = $('#d-article');
+  if(!box || !box.firstChild) return;
+  if(trOn){ /* toggle กลับต้นฉบับ */
+    if(origHTML) box.innerHTML = origHTML;
+    trOn = false;
+    trBtnUI();
+    updateListenText();
+    return;
+  }
+  const trc = readTrCache()[cur.id];
+  if(trc && trc.html && Date.now() - trc.ts < TR_TTL){ /* มีแคชฉบับแปล */
+    if(!origHTML) origHTML = box.innerHTML;
+    box.innerHTML = trc.html;
+    trOn = true;
+    trBtnUI();
+    updateListenText();
+    toast('แสดงฉบับแปลไทยที่บันทึกไว้ ✅');
+    return;
+  }
+  const blocks = collectBlocks(box);
+  if(!blocks.length){ toast('ไม่มีเนื้อหาข้อความที่ต้องแปล'); return; }
+  trBusy = true; trOn = true;
+  origHTML = box.innerHTML;
+  stopListen();
+  trBtnUI();
+  const groups = [];
+  let curGrp = [], curLen = 0;
+  blocks.forEach(el => {
+    const t = (el.textContent || '').trim();
+    if(curLen + t.length > 1400 && curGrp.length){ groups.push(curGrp); curGrp = []; curLen = 0; }
+    curGrp.push({el, t});
+    curLen += t.length;
+  });
+  if(curGrp.length) groups.push(curGrp);
+  let ok = 0, fail = 0;
+  for(let g = 0; g < groups.length; g++){
+    const grp = groups[g];
+    let done = false;
+    if(grp.length > 1){
+      try{ /* รวมหลายบล็อกส่งครั้งเดียว — เร็วและประหยัดโควตา */
+        const joined = grp.map(b => b.t).join('\n\n@@PG@@\n\n');
+        const out = await gTranslate(joined, 1);
+        const parts = String(out).split(/\s*@@\s*PG\s*@@\s*/).map(s => s.trim());
+        if(parts.length === grp.length){
+          grp.forEach((b, idx) => { b.el.innerHTML = esc(parts[idx] || b.t); });
+          ok += grp.length;
+          done = true;
+        }
+      }catch(e){ /* ลองทีละบล็อกด้านล่าง */ }
+    }
+    if(!done){
+      for(const b of grp){
+        try{
+          b.el.innerHTML = esc(await translateText(b.t));
+          ok++;
+        }catch(e2){
+          fail++;
+          if(ok === 0) break; /* ผู้ให้แปลล่มทั้งระบบ — หยุดทันที ไม่ต้องลองทุกบล็อก */
+        }
+        await sleep(220);
+      }
+    }
+    trBtnUI();
+    toast('กำลังแปล ' + (g + 1) + '/' + groups.length + ' ส่วน…');
+    await sleep(260);
+  }
+  trBusy = false;
+  trBtnUI();
+  updateListenText();
+  if(ok){
+    if(fail) toast('แปลแล้ว ' + ok + ' ส่วน (อีก ' + fail + ' ส่วนคงต้นฉบับ) ✅');
+    else toast('แปลเป็นภาษาไทยแล้ว ✅');
+    writeTrCache(cur.id, box.innerHTML);
+  }else{
+    trOn = false;
+    if(origHTML) box.innerHTML = origHTML;
+    trBtnUI();
+    updateListenText();
+    toast('แปลไม่สำเร็จ — บริการแปลอาจจำกัดการใช้งานชั่วคราว ลองอีกครั้งภายหลัง');
+  }
+  const db = $('#d-body'); if(db) db.scrollTop = 0;
+}
+
 function readFeedCache(){
   try{
     const c = JSON.parse(localStorage.getItem(FEED_KEY) || 'null');
@@ -454,6 +605,8 @@ function renderDetail(){
   const i = cur, c = CATS[i.cat] || CATS.tech, fav = S.fav.some(f => f.id === i.id);
   stopListen();
   lastArtText = '';
+  trOn = false; trBusy = false; origHTML = '';
+  trBtnUI();
   const hero = $('#d-hero');
   hero.className = 'd-hero ' + c.grad;
   hero.innerHTML = `${i.img ? coverHTML(i, 'cvimg') : c.icon}<span class="bdg">${c.icon} หมวด${c.name}</span>`;
@@ -488,9 +641,15 @@ async function loadArticleInto(i){
     const html = await fetchArticleBody(i);
     if(seq !== artSeq || !cur || cur.id !== i.id) return;
     box.innerHTML = html;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    lastArtText = (tmp.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 8000);
+    updateListenText();
+    const trc = readTrCache()[i.id];
+    if(trc && trc.html && Date.now() - trc.ts < TR_TTL){ /* เคยแปลไว้ — แสดงฉบับแปลทันที */
+      origHTML = html;
+      box.innerHTML = trc.html;
+      trOn = true;
+      updateListenText();
+      trBtnUI();
+    }
   }catch(e){
     if(seq !== artSeq || !cur || cur.id !== i.id) return;
     lastArtText = '';
@@ -544,18 +703,50 @@ function toggleListen(){
   if(!cur) return;
   if(!('speechSynthesis' in window)){ toast('อุปกรณ์นี้ไม่รองรับการอ่านออกเสียง'); return; }
   if(listenOn || speechSynthesis.speaking || speechSynthesis.pending){ stopListen(); return; }
-  const text = [cur.title, cur.author ? 'โดย ' + cur.author : '', lastArtText || cur.desc || ''].join(' ').trim().slice(0, 8000);
-  if(!text){ toast('บทความนี้ไม่มีข้อความสำหรับอ่านออกเสียง'); return; }
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'th-TH'; u.rate = 1; u.pitch = 1;
-  const th = speechSynthesis.getVoices().find(v => (v.lang || '').toLowerCase().indexOf('th') === 0);
-  if(th) u.voice = th;
-  u.onend = () => listenBtnUI(false);
-  u.onerror = () => { listenBtnUI(false); toast('ไม่พบชุดเสียงภาษาไทยในเครื่องนี้ ลองติดตั้งชุดเสียงไทยแล้วลองอีกครั้ง'); };
+  const box = $('#d-article');
+  const bodyText = box ? (box.innerText || '').replace(/\s+/g, ' ').trim() : '';
+  const full = [cur.title, cur.author ? 'โดย ' + cur.author : '', bodyText || lastArtText || cur.desc || ''].join(' ').trim().slice(0, 8000);
+  if(!full){ toast('บทความนี้ไม่มีข้อความสำหรับอ่านออกเสียง'); return; }
+  /* ตัดเป็นช่วงตามภาษา (ไทย/ละติน) เพื่อเลือกเสียงที่ออกเสียงถูกต้อง */
+  const runs = [];
+  let buf = '', mode = null;
+  for(const ch of full){
+    const m = /[\u0E00-\u0E7F]/.test(ch) ? 'th' : 'en';
+    if(m !== mode && buf){ runs.push({m, t: buf}); buf = ''; }
+    mode = m; buf += ch;
+  }
+  if(buf) runs.push({m: mode, t: buf});
+  const thV = pickVoice('th'), enV = pickVoice('en');
   speechSynthesis.cancel();
-  speechSynthesis.speak(u);
+  let started = false;
+  runs.forEach(r => {
+    const txt = r.t.trim();
+    if(txt.length < 2) return;
+    const u = new SpeechSynthesisUtterance(txt);
+    u.rate = 1; u.pitch = 1;
+    if(r.m === 'th'){ u.lang = 'th-TH'; if(thV) u.voice = thV; }
+    else{ u.lang = 'en-US'; if(enV) u.voice = enV; }
+    u.onend = () => { if(!speechSynthesis.speaking && !speechSynthesis.pending) listenBtnUI(false); };
+    u.onerror = () => listenBtnUI(false);
+    speechSynthesis.speak(u);
+    started = true;
+  });
+  if(!started){ toast('ไม่พบชุดเสียงในเครื่องนี้ ลองติดตั้งชุดเสียงภาษาไทย/อังกฤษแล้วลองอีกครั้ง'); return; }
   listenBtnUI(true);
-  toast('เริ่มอ่านบทความออกเสียงแล้ว 🔊 กดปุ่มเดิมเพื่อหยุด');
+  toast(trOn ? 'เริ่มอ่านฉบับแปลไทย 🔊 กดปุ่มเดิมเพื่อหยุด' : 'เริ่มอ่านบทความ 🔊 เลือกเสียงตามภาษาอัตโนมัติ');
+}
+function pickVoice(prefix){
+  const vs = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
+  if(!vs.length) return null;
+  const p = String(prefix || '').toLowerCase();
+  const match = vs.filter(v => (v.lang || '').toLowerCase().replace('_', '-').indexOf(p) === 0);
+  if(!match.length) return null;
+  return match.find(v => /google|natural|premium/i.test(v.name)) || match[0];
+}
+function updateListenText(){
+  const box = $('#d-article');
+  if(!box) return;
+  lastArtText = (box.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 8000);
 }
 window.addEventListener('pagehide', () => { if('speechSynthesis' in window) speechSynthesis.cancel(); });
 
@@ -757,7 +948,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.1.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.2.0</div>`;
 }
 
 /* ---------- events ---------- */
@@ -791,6 +982,7 @@ document.addEventListener('click', e => {
     case 'd-close': closeDetail(); break;
     case 'd-share': shareCur(); break;
     case 'listen': toggleListen(); break;
+    case 'tr': runTranslate(); break;
     case 'copy-link': if(cur) copyText(cur.url); break;
     case 'kw': $('#q').value = el.dataset.kw; doSearch(el.dataset.kw, true); break;
     case 'recent-clear': S.recent = []; save(); renderSearchDefault(); break;
@@ -855,6 +1047,7 @@ function applyHash(){
 }
 (async function init(){
   applyTheme();
+  if('speechSynthesis' in window){ try{ speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }catch(e){} } /* warm-up รายชื่อเสียง */
   renderChips();
   renderSearchDefault();
   seedNotifs();
