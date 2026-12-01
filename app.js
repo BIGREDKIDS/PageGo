@@ -5,7 +5,7 @@ const HNSEARCH = 'https://hn.algolia.com/api/v1/search';
 const FEED_KEY = 'pg_feed_v3';
 const FEED_TTL = 10 * 60e3;
 
-const CATS = {
+const WORLD_CATS = {
   tech:   {tag:'technology',   name:'เทคโนโลยี',       icon:'💻', grad:'g-tech'},
   code:   {tag:'programming',  name:'เขียนโปรแกรม',    icon:'⌨️', grad:'g-biz'},
   ai:     {tag:'ai',           name:'AI & ML',         icon:'🤖', grad:'g-life'},
@@ -17,8 +17,18 @@ const CATS = {
   tool:   {tag:'productivity', name:'เครื่องมือดิจิทัล', icon:'⚡', grad:'g-health'},
   career: {tag:'career',       name:'อาชีพและการเรียนรู้', icon:'🚀', grad:'g-travel'}
 };
+/* หมวดข่าวไทย (V3.5.0) — ใช้กลไกเดียวกับหมวดโลกทุกอย่าง (การ์ด/แนะนำ/อันดับ/ค้นหา) */
+const TCATS = {
+  'tn-thai':  {tag:'', name:'ข่าวไทย',  icon:'🇹🇭', grad:'g-news'},
+  'tn-world': {tag:'', name:'ข่าวโลก',  icon:'🌏', grad:'g-travel'},
+  'tn-biz':   {tag:'', name:'ธุรกิจไทย', icon:'💼', grad:'g-biz'},
+  'tn-tech':  {tag:'', name:'ไอทีไทย',  icon:'💻', grad:'g-tech'},
+  'tn-sport': {tag:'', name:'กีฬา',     icon:'⚽', grad:'g-sport'},
+  'tn-ent':   {tag:'', name:'บันเทิง',   icon:'🎬', grad:'g-ent'}
+};
+const CATS = Object.assign({}, WORLD_CATS, TCATS);
 const TAG2CAT = {};
-for(const k in CATS) TAG2CAT[CATS[k].tag] = k;
+for(const k in WORLD_CATS) TAG2CAT[WORLD_CATS[k].tag] = k;
 
 /* ---------- local state ---------- */
 const DEFAULTS = {fav:[], hist:[], int:{}, recent:[], notifs:[], theme:'light', cat:'all', trendAll:false, uid:null, fontSize:'m', autoTr:false, notifsOn:true};
@@ -172,7 +182,7 @@ function normHN(h){
     ts: Date.parse(h.created_at || '') || 0
   };
 }
-function scoreOf(i){ return (i.reactions || 0) + (i.comments || 0) * 3; }
+function scoreOf(i){ return i.thai ? (i.score || 0) : (i.reactions || 0) + (i.comments || 0) * 3; }
 
 async function fetchJSON(url, ms){
   const ctrl = new AbortController();
@@ -266,6 +276,18 @@ function hnCommentsHTML(list, out){
   });
 }
 async function fetchArticleBody(i){
+  /* ข่าวไทย: เนื้อเต็มมากับฟีดอยู่แล้ว (WordPress content) — ไม่ต้องยิง API เพิ่ม */
+  if(i.thai){
+    let fullHtml = i.fullHtml || '';
+    if(!fullHtml){ const c = readArtCache()[i.id]; if(c && c.html) fullHtml = c.html; }
+    if(i.fullHtml) writeArtCache(i.id, i.fullHtml);
+    const full = fullHtml ? sanitizeArticleHTML(fullHtml, i.url) : '';
+    const story = i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : '';
+    return `<div class="art-src">📰 เนื้อหาจาก ${esc(i.site)}${i.author && i.author !== i.site ? ' · ' + esc(i.author) : ''}</div>` +
+      (full || story || '') +
+      `<div class="d-note">${full ? 'อ่านฉบับเต็มต่อได้ที่เว็บต้นฉบับ — กดปุ่มด้านล่าง' : 'ข่าวนี้เปิดอ่านที่เว็บต้นฉบับโดยตรง กดปุ่มด้านล่าง'}</div>
+      <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดอ่านที่ ${esc(i.site)} ↗</a>`;
+  }
   const cached = readArtCache()[i.id];
   if(cached && cached.html && Date.now() - cached.ts < ART_TTL) return cached.html;
   let html = '';
@@ -451,7 +473,8 @@ function writeFeedCache(items){
 
 let loading = null;
 function applyPool(items, rerender){
-  POOL = items.map(registerItem);
+  const thai = POOL.filter(i => i.thai); /* ฟีดโลกมาแทนที่ไหนก็ห้ามทำข่าวไทยหาย */
+  POOL = items.filter(i => !i.thai).map(registerItem).concat(thai);
   if(rerender && TAB === 'home') renderHome();
 }
 function loadFeeds(force){
@@ -463,11 +486,12 @@ function loadFeeds(force){
       renderHome();
       /* stale? refresh progressively in background */
       if(Date.now() - cache.ts > FEED_TTL) refreshFeeds(items => applyPool(items, true)).catch(() => {});
+      loadThaiFeeds(false).catch(() => {});
       return POOL;
     }
     const fresh = await refreshFeeds(items => applyPool(items, true));
-    if(fresh.length) return applyPool(fresh, true);
-    if(cache) return applyPool(cache.items, true);
+    if(fresh.length){ applyPool(fresh, true); loadThaiFeeds(false).catch(() => {}); return POOL; }
+    if(cache){ applyPool(cache.items, true); loadThaiFeeds(false).catch(() => {}); return POOL; }
     throw new Error('offline and no cache');
   })();
   return loading;
@@ -497,7 +521,7 @@ async function refreshFeeds(onProgress){
     if(out.length){ writeFeedCache(out); if(onProgress) onProgress(out.slice()); }
   }catch(e){}
   /* 2) then fill categories one-by-one (sequential: Dev.to rate-limits bursts) */
-  for(const k of Object.keys(CATS)){
+  for(const k of Object.keys(WORLD_CATS)){
     try{
       push(await fetchJSONRetry(DEVTO + '?tag=' + CATS[k].tag + '&top=7&per_page=15', 2));
       if(out.length){ writeFeedCache(out); if(onProgress) onProgress(out.slice()); }
@@ -505,6 +529,177 @@ async function refreshFeeds(onProgress){
     await sleep(400);
   }
   return out;
+}
+
+/* ---------- ข่าวไทย (V3.5.0): RSS ของสำนักไทย + Google News ไทย ผ่าน rss2json และ fallback CORS proxy ---------- */
+const TH_KEY = 'pg_th_v1';
+const TH_TTL = 30 * 60e3;
+const RSS2JSON = 'https://api.rss2json.com/v1/api.json?rss_url=';
+const TH_GN = 'https://news.google.com/rss';
+const TH_GNQ = '?hl=th&gl=TH&ceid=TH:th';
+const TH_SOURCES = [
+  {key:'khaosod',   name:'ข่าวสด',          cat:'tn-thai',  feed:'https://www.khaosod.co.th/feed'},
+  {key:'thairath',  name:'ไทยรัฐ',          cat:'tn-thai',  feed:'https://www.thairath.co.th/rss/news'},
+  {key:'blognone',  name:'Blognone',        cat:'tn-tech',  feed:'https://www.blognone.com/atom.xml'},
+  {key:'beartai',   name:'BEARTAI',         cat:'tn-tech',  feed:'https://www.beartai.com/feed'},
+  {key:'workpoint', name:'Workpoint TODAY', cat:'tn-ent',   feed:'https://workpointtoday.com/feed/'},
+  {key:'gn-top',    name:'Google News',     cat:'tn-thai',  gn:true, feed:TH_GN + TH_GNQ},
+  {key:'gn-nation', name:'Google News',     cat:'tn-thai',  gn:true, feed:TH_GN + '/headlines/section/topic/NATION' + TH_GNQ},
+  {key:'gn-world',  name:'Google News',     cat:'tn-world', gn:true, feed:TH_GN + '/headlines/section/topic/WORLD' + TH_GNQ},
+  {key:'gn-biz',    name:'Google News',     cat:'tn-biz',   gn:true, feed:TH_GN + '/headlines/section/topic/BUSINESS' + TH_GNQ},
+  {key:'gn-tech',   name:'Google News',     cat:'tn-tech',  gn:true, feed:TH_GN + '/headlines/section/topic/TECHNOLOGY' + TH_GNQ},
+  {key:'gn-sport',  name:'Google News',     cat:'tn-sport', gn:true, feed:TH_GN + '/headlines/section/topic/SPORTS' + TH_GNQ},
+  {key:'gn-ent',    name:'Google News',     cat:'tn-ent',   gn:true, feed:TH_GN + '/headlines/section/topic/ENTERTAINMENT' + TH_GNQ}
+];
+function hash32(s){
+  let h = 5381;
+  s = String(s);
+  for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+async function fetchText(url, ms){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms || 12000);
+  try{
+    const r = await fetch(url, {signal: ctrl.signal, cache: 'no-store'});
+    if(!r.ok) throw new Error('http ' + r.status);
+    return await r.text();
+  }finally{ clearTimeout(t); }
+}
+/* หัวข้อของ Google News ลงท้ายด้วย " - ชื่อสำนัก" — ตัดออกเพื่อใช้เป็นชื่อแหล่งจริง */
+function gnTrim(t0, keepName){
+  const m = String(t0).match(/\s-\s([^-]{2,60})$/);
+  if(!m) return {title: String(t0), site: keepName};
+  return {title: String(t0).slice(0, m.index).trim(), site: m[1].trim()};
+}
+/* ข่าวไทยไม่มียอดถูกใจจริง — จัดอันดับด้วยความสดใหม่ (เสื่อมค่าตามอายุ) */
+function thaiScore(ts){ return Math.max(15, 1000 - Math.floor(Math.max(0, Date.now() - ts) / 3600e3) * 8); }
+function thaiItemFrom(src, it){
+  const t0 = String((it && it.title) || '').trim();
+  const url = String((it && it.link) || '');
+  if(!t0 || !url) return null;
+  let title = t0, site = src.name;
+  if(src.gn){ const g = gnTrim(t0, src.name); title = g.title; site = g.site; }
+  const ts = Date.parse((it && it.pubDate) || '') || Date.now();
+  const content = String((it && it.content) || '');
+  const descHtml = String((it && it.description) || content || '');
+  const desc = descHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+  let img = String((it && it.thumbnail) || '');
+  if(!img && it && it.enclosure && it.enclosure.link) img = String(it.enclosure.link);
+  if(!/^https?:/.test(img)) img = '';
+  return {
+    id: 't' + hash32(url), thai: true, site, cat: src.cat, title, desc, url, img,
+    author: site, tags: (it && Array.isArray(it.categories) ? it.categories : []).slice(0, 3).map(String).filter(Boolean),
+    reactions: 0, comments: 0, mins: 0, ts, external: true,
+    score: thaiScore(ts),
+    fullHtml: (!src.gn && content.length > 700) ? content : ''
+  };
+}
+function parseFeedXML(xml, src){
+  let doc;
+  try{ doc = new DOMParser().parseFromString(xml, 'text/xml'); }catch(e){ return []; }
+  if(doc.querySelector('parsererror')) return [];
+  const nodes = Array.from(doc.querySelectorAll('item, entry')).slice(0, 30);
+  const out = [];
+  nodes.forEach(n => {
+    const get = t => { const el = n.getElementsByTagName(t)[0]; return el ? el.textContent.trim() : ''; };
+    const t0 = get('title');
+    if(!t0) return;
+    let link = get('link');
+    const la = n.getElementsByTagName('link')[0];
+    if(!link && la && la.getAttribute('href')) link = la.getAttribute('href');
+    if(!link) link = get('guid');
+    if(!link) return;
+    let title = t0, site = src.name;
+    if(src.gn){ const g = gnTrim(t0, src.name); title = g.title; site = g.site; }
+    const ts = Date.parse(get('pubDate') || get('published') || get('updated') || '') || Date.now();
+    const content = get('content:encoded') || get('content') || '';
+    const descHtml = get('description') || get('summary') || content;
+    let img = '';
+    const mt = n.getElementsByTagName('media:thumbnail')[0] || n.getElementsByTagName('media:content')[0];
+    if(mt && mt.getAttribute('url')) img = mt.getAttribute('url');
+    const enc = n.getElementsByTagName('enclosure')[0];
+    if(!img && enc && enc.getAttribute('url') && /^image/i.test(enc.getAttribute('type') || '')) img = enc.getAttribute('url');
+    out.push({
+      id: 't' + hash32(link), thai: true, site, cat: src.cat, title,
+      desc: descHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220),
+      url: link, img: /^https?:/.test(img) ? img : '', author: site, tags: [],
+      reactions: 0, comments: 0, mins: 0, ts, external: true,
+      score: thaiScore(ts),
+      fullHtml: (!src.gn && content.length > 700) ? content : ''
+    });
+  });
+  return out;
+}
+/* ดึง RSS หนึ่งแหล่ง — rss2json ก่อน แล้วสลับไป CORS proxy อีก 2 ตัวหากล้มเหลว */
+async function fetchThaiSource(src){
+  let lastErr = null;
+  for(let a = 0; a < 2; a++){
+    try{
+      const d = await fetchJSON(RSS2JSON + encodeURIComponent(src.feed), 15000);
+      if(d && d.status === 'ok' && Array.isArray(d.items)){
+        const items = d.items.map(it => thaiItemFrom(src, it)).filter(Boolean);
+        if(items.length) return items;
+        lastErr = new Error('rss2json empty');
+      }else lastErr = new Error((d && d.message) || 'rss2json error');
+    }catch(e){ lastErr = e; }
+    try{
+      const items = parseFeedXML(await fetchText('https://api.allorigins.win/raw?url=' + encodeURIComponent(src.feed), 15000), src);
+      if(items.length) return items;
+    }catch(e){ lastErr = e; }
+    try{
+      const items = parseFeedXML(await fetchText('https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(src.feed), 15000), src);
+      if(items.length) return items;
+    }catch(e){ lastErr = e; }
+    if(a === 0) await sleep(1600);
+  }
+  if(lastErr) console.warn('PageGo: Thai feed failed', src.key, (lastErr && lastErr.message) || lastErr);
+  return [];
+}
+function thaiCacheRead(){
+  try{
+    const c = JSON.parse(localStorage.getItem(TH_KEY) || 'null');
+    if(c && Array.isArray(c.items) && c.items.length) return c;
+  }catch(e){}
+  return null;
+}
+function thaiCacheWrite(items){
+  try{ localStorage.setItem(TH_KEY, JSON.stringify({ts: Date.now(), items: items.slice(0, 200)})); }catch(e){}
+}
+function mergeThai(items){
+  const world = POOL.filter(i => !i.thai);
+  const prev = {};
+  POOL.filter(i => i.thai).forEach(i => { prev[i.id] = i; });
+  (items || []).forEach(i => { prev[i.id] = i; });
+  const thai = Object.values(prev).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 200);
+  POOL = world.concat(thai).map(registerItem);
+}
+let thLoading = null;
+function loadThaiFeeds(force){
+  if(thLoading && !force) return thLoading;
+  thLoading = (async () => {
+    const cache = thaiCacheRead();
+    if(cache){ mergeThai(cache.items); if(TAB === 'home') renderHome(); }
+    if(cache && !force && Date.now() - cache.ts < TH_TTL) return POOL.filter(i => i.thai);
+    const seen = new Set((cache ? cache.items : []).map(i => i.id));
+    const got = cache ? cache.items.slice() : [];
+    for(let s = 0; s < TH_SOURCES.length; s++){
+      const src = TH_SOURCES[s];
+      let items = [];
+      try{ items = await fetchThaiSource(src); }catch(e){ items = []; }
+      const fresh = items.filter(i => !seen.has(i.id));
+      if(fresh.length){
+        fresh.forEach(i => seen.add(i.id));
+        got.push(...fresh);
+        mergeThai(got);
+        thaiCacheWrite(got);
+        if(TAB === 'home') renderHome();
+      }
+      await sleep(1100); /* เว้นจังหวะระหว่างแหล่ง กัน feed host rate limit */
+    }
+    return POOL.filter(i => i.thai);
+  })();
+  return thLoading;
 }
 
 /* ---------- helpers ---------- */
@@ -565,14 +760,14 @@ function cardHTML(i){
   return `<div class="gcard" data-act="open" data-id="${esc(i.id)}">
     <div class="cv ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}<span class="bdg">${c.name}</span>${seen?'<span class="bdg seen">ดูแล้ว</span>':''}</div>
     <div class="gc-body"><div class="gc-t">${esc(i.title)}</div>
-    <div class="gc-m"><span class="dv">${esc(i.site)}</span>·<span class="dv">❤ ${fmtN(i.reactions)}</span>·<span class="dv">${timeAgo(i.ts)}</span></div></div></div>`;
+    <div class="gc-m"><span class="dv">${esc(i.site)}</span>·${i.reactions?`<span class="dv">❤ ${fmtN(i.reactions)}</span>·`:''}<span class="dv">${timeAgo(i.ts)}</span></div></div></div>`;
 }
 function miniCard(i){
   const c = CATS[i.cat];
   return `<div class="hcard" data-act="open" data-id="${esc(i.id)}">
     <div class="cv ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}</div>
     <div class="gc-body"><div class="gc-t">${esc(i.title)}</div>
-    <div class="gc-m"><span class="dv">❤ ${fmtN(i.reactions)}</span>·<span class="dv">${esc(i.site)}</span></div></div></div>`;
+    <div class="gc-m">${i.reactions?`<span class="dv">❤ ${fmtN(i.reactions)}</span>·`:''}<span class="dv">${esc(i.site)}</span>·<span class="dv">${timeAgo(i.ts)}</span></div></div></div>`;
 }
 function rowHTML(i, mark, extra){
   const c = CATS[i.cat];
@@ -580,7 +775,7 @@ function rowHTML(i, mark, extra){
   return `<div class="lrow" data-act="open" data-id="${esc(i.id)}">
     <div class="lthumb ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}</div>
     <div class="tt"><b>${t}</b>
-      <div class="lmeta"><span>${esc(i.site)}</span><span>·</span><span>❤ ${fmtN(i.reactions)}</span>${i.comments?`<span>·</span><span>💬 ${fmtN(i.comments)}</span>`:''}</div></div>${extra||''}</div>`;
+      <div class="lmeta"><span>${esc(i.site)}</span><span>·</span>${i.reactions?`<span>❤ ${fmtN(i.reactions)}</span><span>·</span>`:''}${i.comments?`<span>💬 ${fmtN(i.comments)}</span><span>·</span>`:''}${i.thai?`<span>${timeAgo(i.ts)}</span>`:''}</div></div>${extra||''}</div>`;
 }
 function skeletonHTML(){
   let rows = '';
@@ -592,7 +787,9 @@ function skeletonHTML(){
 function renderChips(){
   const c = $('#chips');
   let h = `<button class="chip ${S.cat==='all'?'on':''}" data-act="cat" data-cat="all">แนะนำ</button>`;
-  for(const k in CATS) h += `<button class="chip ${S.cat===k?'on':''}" data-act="cat" data-cat="${k}">${CATS[k].icon} ${CATS[k].name}</button>`;
+  for(const k in WORLD_CATS) h += `<button class="chip ${S.cat===k?'on':''}" data-act="cat" data-cat="${k}">${CATS[k].icon} ${CATS[k].name}</button>`;
+  h += `<span class="chipdiv"></span>`;
+  for(const k in TCATS) h += `<button class="chip ${S.cat===k?'on':''}" data-act="cat" data-cat="${k}">${CATS[k].icon} ${CATS[k].name}</button>`;
   c.innerHTML = h;
 }
 function arrowHTML(score, med){
@@ -629,6 +826,14 @@ function recHTML(){
   return `<div class="sec"><div class="sec-h"><h2>✨ แนะนำสำหรับคุณ</h2></div><div class="hint">${sub}</div>
     <div class="hrow" style="margin-top:10px">${cards}</div></div>`;
 }
+function thaiNewsHTML(){
+  const all = POOL.filter(i => i.thai);
+  const list = all.sort((a,b) => (b.ts||0) - (a.ts||0)).slice(0, 10);
+  if(!list.length) return '';
+  return `<div class="sec"><div class="sec-h"><h2>🇹🇭 ข่าวไทยวันนี้</h2><span class="secsub">${all.length} เรื่องจากแหล่งไทย</span></div>
+    <div class="grid">${list.map(cardHTML).join('')}</div>
+    <div class="hint" style="padding:4px 2px 10px">แหล่งไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย (เรื่องเด่น/ไทย/โลก/ธุรกิจ/เทคโนโลยี/กีฬา/บันเทิง) — เลือกหมวดได้จากชิปด้านบน</div></div>`;
+}
 function latestHTML(){
   const list = [...POOL].sort((a,b) => (b.ts||0) - (a.ts||0));
   return `<div class="sec"><div class="sec-h"><h2>🆕 เนื้อหาใหม่ล่าสุด</h2><span class="secsub">${list.length} เรื่องจากแหล่งจริง</span></div>
@@ -642,7 +847,7 @@ function renderHome(){
   const el = $('#home-content');
   if(!poolReady()){ el.innerHTML = skeletonHTML(); return; }
   let h = '';
-  if(S.cat === 'all'){ h = trendHTML() + recHTML() + latestHTML(); }
+  if(S.cat === 'all'){ h = trendHTML() + recHTML() + thaiNewsHTML() + latestHTML(); }
   else{
     const c = CATS[S.cat];
     const list = POOL.filter(i => i.cat === S.cat).sort((a,b) => scoreOf(b) - scoreOf(a));
@@ -665,7 +870,7 @@ function openArticle(item){
   cur = item;
   const last = S.hist[0];
   if(last && last.id === item.id){ last.ts = Date.now(); }
-  else{ S.hist.unshift({id: item.id, snap: item, ts: Date.now()}); if(S.hist.length > 120) S.hist.pop(); }
+  else{ const snap = Object.assign({}, item); delete snap.fullHtml; /* กัน localStorage พอง — เนื้อเต็มเก็บในแคชบทความแทน */ S.hist.unshift({id: item.id, snap, ts: Date.now()}); if(S.hist.length > 120) S.hist.pop(); }
   if(!item.external) bumpInt(item.cat, 2);
   save();
   renderDetail();
@@ -726,6 +931,8 @@ function renderDetail(){
   fb.classList.toggle('liked', fav);
   $('#d-fav-n').textContent = fav ? 'ถูกใจแล้ว' : 'ถูกใจ';
   const db = $('#d-body'); if(db) db.scrollTop = 0;
+  const trb = $('#d-tr');
+  if(trb) trb.style.display = i.thai ? 'none' : ''; /* ข่าวไทยไม่ต้องแปล */
 }
 let artSeq = 0;
 let lastArtText = '';
@@ -745,7 +952,7 @@ async function loadArticleInto(i){
       trOn = true;
       updateListenText();
       trBtnUI();
-    } else if(S.autoTr && !trOn && !trBusy){ /* ตั้งค่าแปลไทยอัตโนมัติเมื่อเปิดบทความ */
+    } else if(S.autoTr && !i.thai && !trOn && !trBusy){ /* แปลอัตโนมัติเฉพาะบทความต่างประเทศ — ข่าวไทยข้าม */
       setTimeout(() => {
         if(cur && cur.id === i.id && !trOn && !trBusy) runTranslate();
       }, 700);
@@ -875,6 +1082,7 @@ async function checkUpdates(){
     renderHome();
   }
   swRefresh().catch(() => {});
+  loadThaiFeeds(true).catch(() => {});
 }
 
 /* ---------- ศูนย์แจ้งเตือน (จากเนื้อหาจริงที่ยังไม่ได้ดู) ---------- */
@@ -922,10 +1130,15 @@ function localSearch(q){
   return POOL.filter(i => (i.title + ' ' + i.desc + ' ' + (i.tags || []).join(' ') + ' ' + i.site).toLowerCase().includes(q));
 }
 async function remoteSearch(q){
-  try{
-    const d = await fetchJSON(HNSEARCH + '?query=' + encodeURIComponent(q) + '&tags=story&hitsPerPage=20', 9000);
-    return (d.hits || []).filter(h => h.title || h.story_title).map(normHN);
-  }catch(e){ return []; }
+  const hn = fetchJSON(HNSEARCH + '?query=' + encodeURIComponent(q) + '&tags=story&hitsPerPage=20', 9000)
+    .then(d => (d.hits || []).filter(h => h.title || h.story_title).map(normHN))
+    .catch(() => []);
+  /* ค้นข่าวไทยพร้อมกันผ่าน Google News ไทย (best effort — ถ้า rate limit ก็ยังมีผลจาก HN + คลังในเครื่อง) */
+  const th = fetchJSON(RSS2JSON + encodeURIComponent(TH_GN + '/search?q=' + encodeURIComponent(q) + '&hl=th&gl=TH&ceid=TH:th'), 14000)
+    .then(d => ((d && d.status === 'ok' && Array.isArray(d.items)) ? d.items.map(it => thaiItemFrom({name:'Google News', cat:'tn-thai', gn:true}, it)).filter(Boolean) : []))
+    .catch(() => []);
+  const res = await Promise.all([hn, th]);
+  return res[0].concat(res[1]);
 }
 function renderSearchDefault(){
   const hot = [...POOL].sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 6);
@@ -1076,9 +1289,9 @@ function renderMe(){
     <div class="grp">แอปและแหล่งเนื้อหา</div>
     <div class="set">
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
-      <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+      <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.4.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.5.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
@@ -1274,7 +1487,7 @@ document.addEventListener('click', e => {
     case 'clear-hist': confirmTap(el, () => { S.hist = []; save(); renderMe(); toast('ล้างประวัติการดูแล้ว'); }); break;
     case 'clear-favs': confirmTap(el, () => { S.fav = []; save(); renderMe(); toast('ล้างรายการโปรดแล้ว'); }); break;
     case 'install-app': doInstall(); break;
-    case 'about-src': toast('อ่านเนื้อหาฉบับเต็มในแอปได้เลย — ดึงจาก Dev.to API และ Hacker News (HN Algolia) ระบุแหล่งที่มาทุกบทความ'); break;
+    case 'about-src': toast('เนื้อหาโลก: Dev.to + Hacker News · ข่าวไทย: ไทยรัฐ ข่าวสด Workpoint TODAY Blognone BEARTAI และ Google News ไทย'); break;
     case 'art-retry': {
       const it = cur;
       if(!it) break;
@@ -1348,7 +1561,7 @@ function applyHash(){
     seedNotifs(); updateBell();
     renderHome();
     applyHash();
-    toast('โหลดเนื้อหาจริงแล้ว ✅ ' + POOL.length + ' เรื่องจาก Dev.to');
+    toast('โหลดเนื้อหาแล้ว ✅ ' + POOL.length + ' เรื่อง (โลก + ไทย)');
   }catch(err){
     $('#home-content').innerHTML = errorHTML();
     toast('เชื่อมต่อแหล่งเนื้อหาไม่สำเร็จ');

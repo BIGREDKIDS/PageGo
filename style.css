@@ -258,6 +258,7 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .auth-go[disabled]{opacity:.6}
 .auth-guest{display:block;width:100%;border:none;background:none;color:var(--muted);font-size:12px;padding:11px;cursor:pointer;text-decoration:underline}
 .auth-err{color:var(--accent);font-size:12px;text-align:center;min-height:16px;margin-top:8px;line-height:1.5}
+.chipdiv{flex:0 0 1px;height:22px;background:var(--line);margin:0 3px;align-self:center}
 .avbtn{font-size:15px}
 /* ---------- แก้ไขโปรไฟล์ ---------- */
 .pedit-t{font-size:18px;text-align:center;margin-bottom:12px}
