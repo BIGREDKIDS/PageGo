@@ -21,7 +21,7 @@ const TAG2CAT = {};
 for(const k in CATS) TAG2CAT[CATS[k].tag] = k;
 
 /* ---------- local state ---------- */
-const DEFAULTS = {fav:[], hist:[], int:{}, recent:[], notifs:[], theme:'light', cat:'all', trendAll:false};
+const DEFAULTS = {fav:[], hist:[], int:{}, recent:[], notifs:[], theme:'light', cat:'all', trendAll:false, uid:null, fontSize:'m', autoTr:false, notifsOn:true};
 function loadState(){
   try{
     const r = localStorage.getItem('pagego_v3');
@@ -36,6 +36,98 @@ function loadState(){
 }
 let S = loadState();
 function save(){ try{ localStorage.setItem('pagego_v3', JSON.stringify(S)); }catch(e){} }
+
+/* ---------- ระบบล็อกอิน / สมัครสมาชิก (บัญชีเก็บในเครื่อง รหัสผ่านเข้ารหัส SHA-256) ---------- */
+const USERS_KEY = 'pg_users_v1';
+const AVATARS = ['🙂','😎','🦊','🐼','🐸','🦁','🐯','🦉','🐙','🚀','🌟','🌸','🍀','🎧','⚽','🎮','💻','📚','🍜','🇹🇭'];
+function readUsers(){
+  try{
+    const u = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
+    return Array.isArray(u) ? u.filter(x => x && x.email && x.pass) : [];
+  }catch(e){ return []; }
+}
+function writeUsers(u){ try{ localStorage.setItem(USERS_KEY, JSON.stringify(u)); }catch(e){} }
+async function hashPass(pw){
+  const s = 'pg::v1::' + pw;
+  try{
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+  }catch(e){
+    /* fallback เมื่อไม่มี crypto.subtle (เช่นเปิดไฟล์ตรง ๆ แบบ file://) */
+    let h1 = 0x811c9dc5, h2 = 0x1000193;
+    for(let i = 0; i < s.length; i++){
+      h1 = ((h1 ^ s.charCodeAt(i)) * 16777619) >>> 0;
+      h2 = (h2 + s.charCodeAt(i) * (i + 7)) >>> 0;
+    }
+    return 'fb' + h1.toString(16) + h2.toString(16) + s.length.toString(16);
+  }
+}
+function curUser(){
+  if(!S.uid) return null;
+  return readUsers().find(u => u.id === S.uid) || null;
+}
+function loginAs(u){
+  S.uid = u.id;
+  /* ใช้ค่าตั้งค่าที่บันทึกไว้ในบัญชี (ย้ายเครื่องใหม่ก็คงค่าเดิม) */
+  const p = u.prefs || {};
+  S.theme = p.theme || S.theme || 'light';
+  S.fontSize = p.fontSize || 'm';
+  S.autoTr = !!p.autoTr;
+  S.notifsOn = p.notifsOn !== false;
+  save();
+  applyTheme(); applyFontSize(); applyAuthUI();
+  renderChips();
+  if(TAB === 'me') renderMe();
+  closeAuth();
+  toast('ยินดีต้อนรับ ' + u.name + ' 👋');
+}
+function signOutUser(){
+  S.uid = null; save();
+  stopListen();
+  closeAuth(); closePedit();
+  applyAuthUI();
+  if(TAB === 'me') renderMe();
+  toast('ออกจากระบบแล้ว — ข้อมูลบนเครื่องยังอยู่ เข้าใหม่ได้ทุกเมื่อ');
+}
+function savePrefs(){
+  if(!S.uid) return;
+  const users = readUsers();
+  const u = users.find(x => x.id === S.uid);
+  if(!u) return;
+  u.prefs = {theme:S.theme, fontSize:S.fontSize || 'm', autoTr:!!S.autoTr, notifsOn:S.notifsOn !== false};
+  writeUsers(users);
+}
+async function signUp(email, name, pw){
+  email = String(email || '').trim().toLowerCase();
+  name = String(name || '').trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return {err:'รูปแบบอีเมลไม่ถูกต้อง ลองตรวจอีกครั้ง'};
+  if(name.length < 2) return {err:'ชื่อที่แสดงต้องมีอย่างน้อย 2 ตัวอักษร'};
+  if(String(pw || '').length < 6) return {err:'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร'};
+  const users = readUsers();
+  if(users.some(u => u.email === email)) return {err:'อีเมลนี้สมัครไว้แล้ว — เปลี่ยนไปเข้าสู่ระบบแทน'};
+  const u = {id:'u' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), email, name,
+    pass: await hashPass(pw), avatar:'🙂', bio:'', joined: Date.now(),
+    prefs:{theme:S.theme || 'light', fontSize:'m', autoTr:false, notifsOn:true}};
+  users.push(u);
+  writeUsers(users);
+  loginAs(u);
+  return {ok:true};
+}
+async function signIn(email, pw){
+  email = String(email || '').trim().toLowerCase();
+  const u = readUsers().find(x => x.email === email);
+  if(!u) return {err:'ไม่พบบัญชีนี้ในเครื่อง — ตรวจอีเมลหรือสมัครสมาชิกก่อน'};
+  if((await hashPass(pw)) !== u.pass) return {err:'รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง'};
+  loginAs(u);
+  return {ok:true};
+}
+/* ---------- ตั้งค่าที่ใช้ทั้งแอป ---------- */
+function applyFontSize(){ document.documentElement.dataset.font = S.fontSize || 'm'; }
+function applyAuthUI(){
+  const u = curUser();
+  const b = $('#hdr-av');
+  if(b) b.textContent = u ? (u.avatar || '🙂') : '👤';
+}
 
 /* ---------- content pool (real fetched articles) ---------- */
 let POOL = [];
@@ -649,6 +741,10 @@ async function loadArticleInto(i){
       trOn = true;
       updateListenText();
       trBtnUI();
+    } else if(S.autoTr && !trOn && !trBusy){ /* ตั้งค่าแปลไทยอัตโนมัติเมื่อเปิดบทความ */
+      setTimeout(() => {
+        if(cur && cur.id === i.id && !trOn && !trBusy) runTranslate();
+      }, 700);
     }
   }catch(e){
     if(seq !== artSeq || !cur || cur.id !== i.id) return;
@@ -782,7 +878,7 @@ function seedNotifs(){
   if(!Array.isArray(S.notifs)) S.notifs = [];
   const seen = seenSet();
   const dayKey = new Date().toISOString().slice(0, 10);
-  const fresh = POOL.filter(i => i.ts > Date.now() - 36*3600e3 && !seen.has(i.id)).sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 4);
+  const fresh = (S.notifsOn === false ? [] : POOL.filter(i => i.ts > Date.now() - 36*3600e3 && !seen.has(i.id)).sort((a,b) => scoreOf(b) - scoreOf(a)).slice(0, 4));
   fresh.forEach(i => {
     const k = 'fresh-' + i.id + '-' + dayKey;
     if(!S.notifs.some(n => n.k === k)){
@@ -918,26 +1014,56 @@ function renderFavs(){
   el.innerHTML = `<div style="padding:0 16px 8px">` + S.fav.map(i => rowHTML(i, null, `<button class="xbtn" data-act="unfav" data-id="${esc(i.id)}" title="เอาออก">✕</button>`)).join('') + `</div>`;
 }
 
-/* ---------- me ---------- */
-function renderMe(){
-  const stats = `<div class="me-card"><div class="me-top">
-      <div class="avatar">🙂</div>
-      <div><b>ผู้ใช้ PageGo</b><div class="sub">เข้าใช้งานด้วยเครื่องนี้ · ข้อมูลเก็บไว้ในเบราว์เซอร์ของคุณเท่านั้น</div></div></div>
-    <div class="me-stats">
+/* ---------- me (โปรไฟล์ผู้ใช้ + ระบบล็อกอิน + การตั้งค่า) ---------- */
+function meStatsHTML(){
+  return `<div class="me-stats">
       <div><b>${S.hist.length}</b><span>ดูแล้ว</span></div>
       <div><b>${S.fav.length}</b><span>รายการโปรด</span></div>
       <div><b>${S.recent.length}</b><span>คำค้นล่าสุด</span></div>
       <div><b>${POOL.length}</b><span>เนื้อหาในคลัง</span></div>
-    </div></div>`;
+    </div>`;
+}
+function renderMe(){
+  const u = curUser();
+  let top;
+  if(u){
+    top = `<div class="me-card"><div class="me-top">
+      <div class="avatar">${esc(u.avatar || '🙂')}</div>
+      <div style="min-width:0;flex:1"><b>${esc(u.name)}</b><div class="sub">${esc(u.email)}</div>
+      ${u.bio ? `<div class="sub">${esc(u.bio)}</div>` : ''}
+      <div class="sub">สมาชิกเมื่อ ${fmtDT(u.joined).split(' ').slice(0,3).join(' ')}</div></div>
+      <button class="edtbtn" data-act="edit-profile">แก้ไข</button></div>
+    ${meStatsHTML()}</div>`;
+  }else{
+    top = `<div class="me-card"><div class="me-top">
+      <div class="avatar">👤</div>
+      <div style="min-width:0;flex:1"><b>โหมดผู้เยี่ยมชม</b><div class="sub">เข้าใช้งานด้วยเครื่องนี้ · ข้อมูลเก็บไว้ในเบราว์เซอร์ของคุณเท่านั้น</div></div></div>
+      <button class="wbtn" data-act="auth-open" data-mode="in">เข้าสู่ระบบ / สมัครสมาชิก</button>
+    ${meStatsHTML()}</div>`;
+  }
   const ints = Object.entries(S.int).sort((a,b) => b[1]-a[1]).slice(0,3)
     .map(([k,v]) => `${CATS[k] ? CATS[k].name : k} (${v})`).join(', ');
-  $('#me-body').innerHTML = stats + `
+  $('#me-body').innerHTML = top + `
     <div class="grp">การแนะนำส่วนตัว</div>
     ${ints ? `<div class="hint" style="margin:0 16px 6px">ความสนใจของคุณ: ${esc(ints)}</div>` : `<div class="hint" style="margin:0 16px 6px">ยังไม่มีข้อมูลความสนใจ — ยิ่งใช้งาน ยิ่งแนะนำตรงใจ</div>`}
     <div class="set">
       <div class="row" data-act="reset-int"><span class="em">♻️</span><div class="grow">รีเซ็ตการแนะนำส่วนตัว<div class="sub">ล้างคะแนนความสนใจทั้งหมด ระบบจะเริ่มเรียนรู้ใหม่</div></div></div>
-      <div class="row" data-act="theme"><span class="em">🌗</span><div class="grow">โหมดมืด (Dark mode)<div class="sub">สลับธีมสีของแอป</div></div><div class="sw ${S.theme==='dark'?'on':''}" id="sw-theme"></div></div>
     </div>
+    <div class="grp">การตั้งค่า</div>
+    <div class="set">
+      <div class="row" data-act="theme"><span class="em">🌗</span><div class="grow">โหมดมืด (Dark mode)<div class="sub">สลับธีมสีของแอป — บันทึกไว้ในบัญชีของคุณ</div></div><div class="sw ${S.theme==='dark'?'on':''}" id="sw-theme"></div></div>
+      <div class="row" data-act="font"><span class="em">🔠</span><div class="grow">ขนาดตัวอักษรบทความ<div class="sub">ปรับขนาดตัวอักษรหน้าอ่านฉบับเต็ม</div></div>
+        <div class="seg">${['s','m','l'].map(f => `<button class="${(S.fontSize||'m')===f?'on':''}" data-fs="${f}">${f === 's' ? 'เล็ก' : (f === 'm' ? 'กลาง' : 'ใหญ่')}</button>`).join('')}</div></div>
+      <div class="row" data-act="autotr"><span class="em">🌐</span><div class="grow">แปลไทยอัตโนมัติ<div class="sub">เปิดบทความต่างประเทศแล้วแปลเป็นไทยให้ทันที</div></div><div class="sw ${S.autoTr?'on':''}"></div></div>
+      <div class="row" data-act="notifs-toggle"><span class="em">🔔</span><div class="grow">แจ้งเตือนเนื้อหาใหม่<div class="sub">แจ้งเมื่อมีเนื้อหาใหม่ยอดนิยมที่คุณยังไม่ได้ดู</div></div><div class="sw ${S.notifsOn!==false?'on':''}"></div></div>
+    </div>
+    ${u ? `
+    <div class="grp">บัญชีของฉัน</div>
+    <div class="set">
+      <div class="row" data-act="edit-profile"><span class="em">✏️</span><div class="grow">แก้ไขโปรไฟล์ / เปลี่ยนรหัสผ่าน<div class="sub">ชื่อ รูปโปรไฟล์ ชีวประวัติ และรหัสผ่าน</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+      <div class="row" data-act="signout"><span class="em">🚪</span><div class="grow">ออกจากระบบ<div class="sub">เข้ากลับได้ด้วยอีเมลเดิมในเครื่องนี้</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+      <div class="row danger" data-act="del-account"><span class="em">🗑️</span><div class="grow">ลบบัญชีนี้<div class="sub">ลบบัญชีถาวรจากเครื่องนี้ (ข้อมูลการใช้งานคงอยู่)</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
+    </div>` : ''}
     <div class="grp">ข้อมูลการใช้งาน</div>
     <div class="set">
       <div class="row" data-act="clear-hist"><span class="em">🧹</span><div class="grow">ล้างประวัติการดู</div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
@@ -948,7 +1074,99 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">DEV Community (Dev.to) และ Hacker News — เนื้อหาสาธารณะแบบเรียลไทม์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.2.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.3.0</div>`;
+}
+
+/* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
+let authMode = 'in';
+function openAuth(mode){
+  setAuthMode(mode === 'up' ? 'up' : 'in');
+  $('#auth-err').textContent = '';
+  $('#auth').classList.add('show');
+  setTimeout(() => { try{ $('#af-email').focus(); }catch(e){} }, 120);
+}
+function closeAuth(){ const a = $('#auth'); if(a) a.classList.remove('show'); }
+function setAuthMode(m){
+  authMode = m;
+  const up = m === 'up';
+  document.querySelectorAll('.auth-tab').forEach(t => t.classList.toggle('on', t.dataset.amode === m));
+  $('#af-name-l').style.display = up ? '' : 'none';
+  $('#af-pass2-l').style.display = up ? '' : 'none';
+  $('#auth-title').textContent = up ? 'สมัครสมาชิก PageGo' : 'เข้าสู่ระบบ PageGo';
+  $('#auth-sub').textContent = up ? 'สร้างบัญชีของคุณ — รหัสผ่านถูกเข้ารหัส SHA-256 ก่อนเก็บในเครื่อง' : 'บัญชีของคุณเก็บในเบราว์เซอร์นี้เท่านั้น ไม่มีการส่งข้อมูลออก';
+  $('#auth-go').textContent = up ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ';
+  $('#auth-err').textContent = '';
+}
+async function doAuthGo(){
+  const em = $('#af-email').value, pw = $('#af-pass').value;
+  const err = $('#auth-err');
+  const btn = $('#auth-go');
+  err.textContent = '';
+  btn.disabled = true;
+  btn.textContent = authMode === 'up' ? 'กำลังสร้างบัญชี…' : 'กำลังตรวจสอบ…';
+  let res;
+  if(authMode === 'up'){
+    if(pw !== $('#af-pass2').value){
+      btn.disabled = false; btn.textContent = 'สมัครสมาชิก';
+      err.textContent = 'รหัสผ่านสองช่องไม่ตรงกัน';
+      return;
+    }
+    res = await signUp(em, $('#af-name').value, pw);
+  }else{
+    res = await signIn(em, pw);
+  }
+  btn.disabled = false;
+  btn.textContent = authMode === 'up' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ';
+  if(res && res.err){ err.textContent = res.err; return; }
+}
+/* แก้ไขโปรไฟล์ */
+let peAvatar = '🙂';
+function openPedit(){
+  const u = curUser(); if(!u) return;
+  peAvatar = u.avatar || '🙂';
+  $('#pe-name').value = u.name || '';
+  $('#pe-bio').value = u.bio || '';
+  $('#pe-cur').value = ''; $('#pe-new').value = '';
+  $('#pe-err').textContent = '';
+  renderPeditAv();
+  $('#pedit').classList.add('show');
+}
+function closePedit(){ const p = $('#pedit'); if(p) p.classList.remove('show'); }
+function renderPeditAv(){
+  const box = $('#pedit-av'); if(!box) return;
+  box.innerHTML = AVATARS.map(a => `<button type="button" class="${a === peAvatar ? 'on' : ''}" data-act="avatar-pick" data-av="${a}">${a}</button>`).join('');
+}
+async function savePedit(){
+  const u = curUser(); if(!u) return;
+  const err = $('#pe-err');
+  const name = $('#pe-name').value.trim();
+  const bio = $('#pe-bio').value.trim();
+  err.textContent = '';
+  if(name.length < 2){ err.textContent = 'ชื่อแสดงต้องมีอย่างน้อย 2 ตัวอักษร'; return; }
+  const users = readUsers();
+  const t = users.find(x => x.id === u.id);
+  if(!t){ err.textContent = 'ไม่พบบัญชีนี้แล้ว'; return; }
+  const curPw = $('#pe-cur').value, newPw = $('#pe-new').value;
+  if(curPw || newPw){
+    if((await hashPass(curPw)) !== t.pass){ err.textContent = 'รหัสผ่านปัจจุบันไม่ถูกต้อง'; return; }
+    if(newPw.length < 6){ err.textContent = 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร'; return; }
+    t.pass = await hashPass(newPw);
+  }
+  t.name = name; t.bio = bio; t.avatar = peAvatar;
+  writeUsers(users);
+  applyAuthUI();
+  closePedit();
+  renderMe();
+  toast('บันทึกโปรไฟล์แล้ว ✅');
+}
+function deleteAccount(){
+  const users = readUsers();
+  const i = users.findIndex(x => x.id === S.uid);
+  if(i >= 0){ users.splice(i, 1); writeUsers(users); }
+  S.uid = null; save();
+  applyAuthUI();
+  if(TAB === 'me') renderMe();
+  toast('ลบบัญชีนี้ออกจากเครื่องแล้ว');
 }
 
 /* ---------- events ---------- */
@@ -988,7 +1206,27 @@ document.addEventListener('click', e => {
     case 'recent-clear': S.recent = []; save(); renderSearchDefault(); break;
     case 'go-home': switchTab('home'); break;
     case 'reset-int': S.int = {}; save(); toast('รีเซ็ตการแนะนำส่วนตัวแล้ว'); renderMe(); break;
-    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); renderMe(); break;
+    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; save(); savePrefs(); applyTheme(); renderMe(); break;
+    /* ---- บัญชีผู้ใช้ + การตั้งค่า ---- */
+    case 'hdr-user': curUser() ? switchTab('me') : openAuth('in'); break;
+    case 'auth-open': openAuth(el.dataset.mode === 'up' ? 'up' : 'in'); break;
+    case 'auth-close': closeAuth(); break;
+    case 'auth-tab': setAuthMode(el.dataset.amode === 'up' ? 'up' : 'in'); break;
+    case 'auth-go': doAuthGo(); break;
+    case 'auth-guest': closeAuth(); toast('เข้าชมแบบผู้เยี่ยมชม — สมัครสมาชิกได้ทุกเมื่อที่หน้า “ฉัน”'); break;
+    case 'font': {
+      const sb = e.target.closest('.seg button');
+      if(sb && sb.dataset.fs){ S.fontSize = sb.dataset.fs; save(); savePrefs(); applyFontSize(); renderMe(); toast('ขนาดตัวอักษร: ' + (sb.dataset.fs === 's' ? 'เล็ก' : (sb.dataset.fs === 'm' ? 'กลาง' : 'ใหญ่'))); }
+      break;
+    }
+    case 'autotr': S.autoTr = !S.autoTr; save(); savePrefs(); renderMe(); toast(S.autoTr ? 'เปิดแปลไทยอัตโนมัติแล้ว ✅' : 'ปิดแปลอัตโนมัติแล้ว'); break;
+    case 'notifs-toggle': S.notifsOn = !(S.notifsOn !== false); save(); savePrefs(); renderMe(); toast(S.notifsOn ? 'เปิดการแจ้งเตือนแล้ว 🔔' : 'ปิดการแจ้งเตือนแล้ว'); break;
+    case 'signout': confirmTap(el, signOutUser); break;
+    case 'edit-profile': openPedit(); break;
+    case 'pedit-close': closePedit(); break;
+    case 'pedit-save': savePedit(); break;
+    case 'avatar-pick': peAvatar = el.dataset.av || peAvatar; renderPeditAv(); break;
+    case 'del-account': confirmTap(el, deleteAccount); break;
     case 'hist-clear': confirmTap(el, () => { S.hist = []; save(); renderHistory(); toast('ล้างประวัติการดูแล้ว'); }); break;
     case 'clear-hist': confirmTap(el, () => { S.hist = []; save(); renderMe(); toast('ล้างประวัติการดูแล้ว'); }); break;
     case 'clear-favs': confirmTap(el, () => { S.fav = []; save(); renderMe(); toast('ล้างรายการโปรดแล้ว'); }); break;
@@ -1006,12 +1244,19 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
-  if($('#notif').classList.contains('show')) closeNotif();
+  if($('#auth').classList.contains('show')) closeAuth();
+  else if($('#pedit') && $('#pedit').classList.contains('show')) closePedit();
+  else if($('#notif').classList.contains('show')) closeNotif();
   else closeDetail();
 });
 $('#q').addEventListener('input', e => doSearch(e.target.value));
 $('#q').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.target.blur(); doSearch(e.target.value, true); } });
 $('#qclear').addEventListener('click', () => { $('#q').value = ''; doSearch(''); $('#q').focus(); });
+['af-email','af-pass','af-pass2','af-name'].forEach(id => {
+  const el = document.getElementById(id);
+  if(el) el.addEventListener('keydown', ev => { if(ev.key === 'Enter'){ ev.preventDefault(); doAuthGo(); } });
+});
+$('#pe-name').addEventListener('keydown', ev => { if(ev.key === 'Enter'){ ev.preventDefault(); savePedit(); } });
 
 /* ---------- PWA install & offline ---------- */
 let deferredPrompt = null;
@@ -1047,6 +1292,8 @@ function applyHash(){
 }
 (async function init(){
   applyTheme();
+  applyFontSize();
+  applyAuthUI();
   if('speechSynthesis' in window){ try{ speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }catch(e){} } /* warm-up รายชื่อเสียง */
   renderChips();
   renderSearchDefault();

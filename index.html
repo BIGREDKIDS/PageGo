@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V3.2.0</title>
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V3.3.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#5b5fe9">
 <meta name="mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
   <div class="splash" id="splash">
     <div class="big">P</div>
     <h1>PageGo</h1>
-    <p>ค้นพบเนื้อหาที่คุณชอบ · V3.2.0</p>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V3.3.0</p>
     <div class="dot"></div>
   </div>
 
@@ -29,8 +29,9 @@
       <div class="hdr">
         <div class="hdr-row">
           <div class="logo">P</div>
-          <div class="brand"><b>PageGo</b><span>ค้นพบเนื้อหาจริงจากแหล่งทั่วโลก · V3.2.0</span></div>
+          <div class="brand"><b>PageGo</b><span>ค้นพบเนื้อหาจริงจากแหล่งทั่วโลก · V3.3.0</span></div>
           <div class="hdr-ic">
+            <button class="icbtn avbtn" data-act="hdr-user" id="hdr-av" title="บัญชีของฉัน / เข้าสู่ระบบ">👤</button>
             <button class="icbtn" data-act="refresh" title="โหลดเนื้อหาใหม่"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>
             <button class="icbtn" data-act="bell" title="แจ้งเตือน"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg><i class="dot" id="bell-dot"></i></button>
           </div>
@@ -98,6 +99,41 @@
       <button class="icbtn" data-act="notif-close" title="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="n-list" id="notif-list"></div>
+  </div>
+
+  <div class="auth" id="auth">
+    <div class="auth-card">
+      <button class="icbtn auth-x" data-act="auth-close" title="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="auth-logo">P</div>
+      <h2 id="auth-title">เข้าสู่ระบบ PageGo</h2>
+      <p class="auth-sub" id="auth-sub">บัญชีของคุณเก็บในเบราว์เซอร์นี้เท่านั้น</p>
+      <div class="auth-tabs">
+        <button class="auth-tab on" data-act="auth-tab" data-amode="in">เข้าสู่ระบบ</button>
+        <button class="auth-tab" data-act="auth-tab" data-amode="up">สมัครสมาชิก</button>
+      </div>
+      <label class="af" id="af-name-l" style="display:none"><span>ชื่อที่แสดง</span><input id="af-name" placeholder="เช่น สมชาย ใจดี" maxlength="30" autocomplete="name"></label>
+      <label class="af"><span>อีเมล</span><input id="af-email" type="email" placeholder="you@example.com" autocomplete="email"></label>
+      <label class="af"><span>รหัสผ่าน</span><input id="af-pass" type="password" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="current-password"></label>
+      <label class="af" id="af-pass2-l" style="display:none"><span>ยืนยันรหัสผ่าน</span><input id="af-pass2" type="password" placeholder="พิมพ์รหัสผ่านอีกครั้ง" autocomplete="new-password"></label>
+      <button class="auth-go" id="auth-go" data-act="auth-go">เข้าสู่ระบบ</button>
+      <button class="auth-guest" data-act="auth-guest">เข้าชมโดยไม่ล็อกอิน</button>
+      <p class="auth-err" id="auth-err"></p>
+    </div>
+  </div>
+
+  <div class="auth" id="pedit">
+    <div class="auth-card">
+      <button class="icbtn auth-x" data-act="pedit-close" title="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <h2 class="pedit-t">แก้ไขโปรไฟล์</h2>
+      <div class="pedit-av" id="pedit-av"></div>
+      <label class="af"><span>ชื่อที่แสดง</span><input id="pe-name" maxlength="30" placeholder="ชื่อของคุณ"></label>
+      <label class="af"><span>ชีวประวัติ (สั้น ๆ)</span><textarea id="pe-bio" rows="2" maxlength="90" placeholder="เล่าเกี่ยวกับตัวคุณ…"></textarea></label>
+      <div class="pedit-grp">เปลี่ยนรหัสผ่าน (ไม่ต้องกรอกหากไม่ต้องการเปลี่ยน)</div>
+      <label class="af"><span>รหัสผ่านปัจจุบัน</span><input id="pe-cur" type="password" autocomplete="current-password"></label>
+      <label class="af"><span>รหัสผ่านใหม่</span><input id="pe-new" type="password" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="new-password"></label>
+      <button class="auth-go" data-act="pedit-save">บันทึกโปรไฟล์</button>
+      <p class="auth-err" id="pe-err"></p>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>

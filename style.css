@@ -238,3 +238,42 @@ button{font-family:inherit}
 .splash .dot{margin-top:28px;width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* ---------- ระบบล็อกอิน / สมัครสมาชิก ---------- */
+.auth{position:absolute;inset:0;background:rgba(10,11,16,.55);backdrop-filter:blur(3px);z-index:70;display:none;align-items:center;justify-content:center;padding:18px}
+.auth.show{display:flex;animation:fade .2s}
+.auth-card{width:100%;max-width:360px;background:var(--card);border-radius:20px;padding:22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35);position:relative;max-height:94%;overflow-y:auto}
+.auth-x{position:absolute;top:14px;right:14px}
+.auth-logo{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,var(--primary),var(--primary2));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:26px;margin:2px auto 12px;box-shadow:0 6px 16px rgba(91,95,233,.35)}
+.auth-card h2{font-size:18px;text-align:center}
+.auth-sub{text-align:center;font-size:11.5px;color:var(--muted);margin:6px 0 14px;line-height:1.6}
+.auth-tabs{display:flex;background:var(--card2);border-radius:12px;padding:4px;margin-bottom:14px}
+.auth-tab{flex:1;border:none;background:none;padding:9px;border-radius:9px;font-size:13px;color:var(--muted);cursor:pointer;font-weight:700}
+.auth-tab.on{background:var(--card);color:var(--primary);box-shadow:0 1px 6px rgba(0,0,0,.12)}
+.af{display:block;margin-bottom:11px}
+.af span{display:block;font-size:11.5px;color:var(--muted);margin-bottom:5px;font-weight:600}
+.af input,.af textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:11px 13px;font-family:inherit;font-size:13.5px;color:var(--text);outline:none;resize:none}
+.af input:focus,.af textarea:focus{border-color:var(--primary)}
+.auth-go{display:block;width:100%;border:none;background:linear-gradient(135deg,var(--primary),var(--primary2));color:#fff;font-weight:800;font-size:14px;padding:13px;border-radius:14px;cursor:pointer;margin-top:4px;box-shadow:0 6px 16px rgba(91,95,233,.3)}
+.auth-go:active{transform:scale(.98)}
+.auth-go[disabled]{opacity:.6}
+.auth-guest{display:block;width:100%;border:none;background:none;color:var(--muted);font-size:12px;padding:11px;cursor:pointer;text-decoration:underline}
+.auth-err{color:var(--accent);font-size:12px;text-align:center;min-height:16px;margin-top:8px;line-height:1.5}
+.avbtn{font-size:15px}
+/* ---------- แก้ไขโปรไฟล์ ---------- */
+.pedit-t{font-size:18px;text-align:center;margin-bottom:12px}
+.pedit-av{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:4px 0 14px}
+.pedit-av button{aspect-ratio:1;border:1.5px solid transparent;background:var(--card2);border-radius:9px;font-size:15px;cursor:pointer;padding:0;line-height:1}
+.pedit-av button.on{border-color:var(--primary);background:rgba(91,95,233,.16)}
+.pedit-grp{font-size:11.5px;color:var(--muted);font-weight:700;margin:6px 0 10px;letter-spacing:.3px}
+/* ---------- ปุ่มในหน้าโปรไฟล์ ---------- */
+.wbtn{display:block;width:calc(100% - 32px);margin:10px 16px 0;border:none;background:linear-gradient(135deg,var(--primary),var(--primary2));color:#fff;font-weight:800;font-size:13.5px;padding:12px;border-radius:14px;cursor:pointer;box-shadow:0 6px 16px rgba(91,95,233,.3)}
+.wbtn.ghost{background:var(--card);color:var(--accent);box-shadow:var(--shadow);border:1px solid var(--line);font-weight:700}
+.wbtn:active{transform:scale(.98)}
+.edtbtn{border:none;background:var(--card2);color:var(--primary);font-weight:700;font-size:11.5px;padding:7px 12px;border-radius:12px;cursor:pointer;flex:0 0 auto}
+.set .row.danger{color:var(--accent)}
+/* ---------- ปรับขนาดตัวอักษรหน้าอ่าน ---------- */
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px;width:112px;flex:0 0 auto}
+.seg button{flex:1;border:none;background:none;font-size:11px;color:var(--muted);padding:6px 0;border-radius:8px;cursor:pointer;font-weight:700}
+.seg button.on{background:var(--card);color:var(--primary);box-shadow:0 1px 5px rgba(0,0,0,.12)}
+html[data-font=s] .d-article{font-size:13px;line-height:1.75}
+html[data-font=l] .d-article{font-size:16px;line-height:1.95}
