@@ -26,13 +26,16 @@ const TCATS = {
   'tn-sport': {tag:'', name:'กีฬา',     icon:'⚽', grad:'g-sport'},
   'tn-ent':   {tag:'', name:'บันเทิง',   icon:'🎬', grad:'g-ent'}
 };
-/* หมวดโรงหนัง (V3.7.0) — หนัง/การ์ตูน/ซีรีส์สาธารณสมบัติจาก Internet Archive ดูได้ในแอป */
+/* หมวดโรงหนัง (V3.7.0 + V3.9.0) — 6 หมวดสาธารณสมบัติจาก Internet Archive ดูได้ในแอป ไม่ต้องเข้าต้นฉบับ */
 const MCATS = {
   'mv-film':    {tag:'', name:'หนัง',   icon:'🎬', grad:'g-ent',  sub:'movie',   q:'collection:(feature_films) AND mediatype:(movies)'},
   'mv-cartoon': {tag:'', name:'การ์ตูน', icon:'🐭', grad:'g-game', sub:'cartoon', q:'collection:(classic_cartoons) AND mediatype:(movies)'},
-  'mv-series':  {tag:'', name:'ซีรีส์',  icon:'📺', grad:'g-news', sub:'series',  q:'collection:(classic_tv OR serials) AND mediatype:(movies)'}
+  'mv-series':  {tag:'', name:'ซีรีส์',  icon:'📺', grad:'g-news', sub:'series',  q:'collection:(classic_tv OR serials) AND mediatype:(movies)'},
+  'mv-noir':    {tag:'', name:'ฟิล์มนัวร์', icon:'🕵️', grad:'g-news', sub:'noir',    q:'collection:(film_noir OR Film_Noir) AND mediatype:(movies)'},
+  'mv-scifi':   {tag:'', name:'ไซไฟ/สยอง', icon:'👽', grad:'g-ent',  sub:'scifi',   q:'collection:(sci-fi_horror OR SciFi_Horror) AND mediatype:(movies)'},
+  'mv-classic': {tag:'', name:'คลาสสิก', icon:'🎞️', grad:'g-game', sub:'classic', q:'collection:(moviesandfilms) AND mediatype:(movies)'}
 };
-const MV_CAT_BY_SUB = {movie:'mv-film', cartoon:'mv-cartoon', series:'mv-series'};
+const MV_CAT_BY_SUB = {movie:'mv-film', cartoon:'mv-cartoon', series:'mv-series', noir:'mv-noir', scifi:'mv-scifi', classic:'mv-classic'};
 const MCAT_LIST = Object.values(MCATS);
 const CATS = Object.assign({}, WORLD_CATS, TCATS, MCATS);
 const TAG2CAT = {};
@@ -418,19 +421,17 @@ async function fetchArticleBody(i){
       const mdDesc = String((m && m.metadata && m.metadata.description) || '') || i.desc || '';
       const descText = mdDesc.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
       const descPart = !descText ? '' : (descText.length > 80 ? sanitizeArticleHTML(mdDesc, '') : `<p class="d-p">${esc(descText.slice(0, 420))}</p>`);
-      html = `<div class="art-src">🎬 ${esc(i.author)}${i.year ? ' · ปี ' + (i.year + 543) : ''} — เล่นจาก Internet Archive (สาธารณสมบัติ)</div>` +
+      /* V3.9.0: ไม่แสดงแหล่งที่มาและไม่มีลิงก์ออกต้นฉบับ — ดูจบในแอป (งานสาธารณสมบัติไม่บังคับระบุแหล่ง) */
+      html = `<div class="art-src">🎬 ${i.author ? esc(i.author) : 'ภาพยนตร์สาธารณสมบัติ'}${i.year ? ' · ปี ' + (i.year + 543) : ''}</div>` +
         player +
-        (descPart ? `<div style="margin-top:14px">${descPart}</div>` : '') +
-        `<div class="d-note">ดูได้ในแอปทันที — เนื้อหาสาธารณสมบัติ แหล่งที่มา: Internet Archive</div>
-        <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดหน้าหนังที่ archive.org ↗</a>`;
+        (descPart ? `<div style="margin-top:14px">${descPart}</div>` : '');
       writeArtCache(i.id, html);
       return html;
     }catch(e){
       html = `<iframe class="pgplayer" src="https://archive.org/embed/${encodeURIComponent(i.iaId)}" allowfullscreen frameborder="0" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
-        <div class="art-src">🎬 แหล่งที่มา: Internet Archive — สาธารณสมบัติ</div>
+        <div class="art-src">🎬 ภาพยนตร์สาธารณสมบัติ${i.year ? ' · ปี ' + (i.year + 543) : ''}</div>
         ${i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : ''}
-        <div class="d-note">โหลดรายละเอียดไม่สำเร็จ แต่ยังดูได้ในแอปผ่าน player ฝังตัวด้านบน</div>
-        <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดหน้าหนังที่ archive.org ↗</a>`;
+        <div class="d-note">โหลดรายละเอียดไม่สำเร็จ แต่ยังดูได้ในแอปผ่าน player ฝังตัวด้านบน</div>`;
       writeArtCache(i.id, html);
       return html;
     }
@@ -897,7 +898,7 @@ function normMovie(d, sub){
     id: 'm' + iaId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 44),
     iaId, movie: true, msub: sub, cat: MV_CAT_BY_SUB[sub] || 'mv-film',
     title, desc, year,
-    author: creator || 'Internet Archive',
+    author: creator,
     site: 'Internet Archive',
     url: 'https://archive.org/details/' + iaId,
     img: 'https://archive.org/services/img/' + iaId,
@@ -967,7 +968,7 @@ function loadFilms(force){
 /* ---------- หน้าโรงหนัง (V3.8.0): ทางเข้าเฉพาะ UI แบบโรงหนัง — hero เรื่องฮิต + ตารางโปสเตอร์แนวตั้ง ---------- */
 let cineSub = 'all';
 function cineChipsHTML(){
-  const defs = [['all', 'ทั้งหมด', '✨'], ['mv-film', 'หนัง', '🎬'], ['mv-cartoon', 'การ์ตูน', '🐭'], ['mv-series', 'ซีรีส์', '📺']];
+  const defs = [['all', 'ทั้งหมด', '✨'], ['mv-film', 'หนัง', '🎬'], ['mv-cartoon', 'การ์ตูน', '🐭'], ['mv-series', 'ซีรีส์', '📺'], ['mv-noir', 'ฟิล์มนัวร์', '🕵️'], ['mv-scifi', 'ไซไฟ/สยอง', '👽'], ['mv-classic', 'คลาสสิก', '🎞️']];
   return defs.map(d => `<button class="chip ${cineSub === d[0] ? 'on' : ''}" data-act="cine-sub" data-cat="${d[0]}">${d[2]} ${d[1]}</button>`).join('');
 }
 function cineCard(i){
@@ -1505,7 +1506,7 @@ async function doSearch(q, record){
   if(seq !== searchSeq) return;
   const seen = {}; const res = [];
   local.concat(remote).forEach(i => { if(!seen[i.id]){ seen[i.id] = 1; res.push(i); } });
-  searchItemsCache = res.slice(0, 30);
+  searchItemsCache = res.slice(0, 60); /* V3.9.0: 60 แถว — กันแถวหนังท้ายคิวถูกตัดเมื่อผลจาก HN/ข่าวไทยเยอะ */
   registerSearchItems();
   body.innerHTML = res.length
     ? `<div class="grp">พบ ${res.length} เนื้อหาสำหรับ “${esc(q)}”</div><div style="padding:0 16px 8px">${searchItemsCache.map(i => rowHTML(i, q)).join('')}</div>`
@@ -1626,7 +1627,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.8.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.9.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
