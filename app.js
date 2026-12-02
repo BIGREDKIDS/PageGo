@@ -275,18 +275,135 @@ function hnCommentsHTML(list, out){
     hnCommentsHTML((c.children || []).slice(0, 2), out);
   });
 }
+/* ---------- V3.6.0: ดึงเนื้อหาฉบับเต็มจากหน้าต้นฉบับมาอ่านในแอป (แค่ระบุแหล่งที่มา) ---------- */
+function hostOf(u){
+  const m = String(u || '').match(/^https?:\/\/([^\/]+)/);
+  return m ? m[1] : '';
+}
+/* ผ่าน CORS proxy ทีละตัวจนได้ HTML ของหน้าเว็บ (ใช้ดึงบทความจากหน้าต้นฉบับ) */
+async function fetchViaProxies(url){
+  const enc = encodeURIComponent(url);
+  const ways = [
+    () => fetchText('https://api.allorigins.win/raw?url=' + enc, 12000),
+    () => fetchText('https://api.codetabs.com/v1/proxy?quest=' + enc, 12000),
+    () => fetchText('https://api.allorigins.win/get?url=' + enc, 12000).then(t => { try{ return (JSON.parse(t).contents) || ''; }catch(e){ return ''; } })
+  ];
+  let err = null;
+  for(const w of ways){
+    try{
+      const t = await w();
+      if(t && t.length > 500) return t;
+      err = err || new Error('proxy empty');
+    }catch(e){ err = e; }
+  }
+  throw err || new Error('all proxies failed');
+}
+/* ลิงก์ Google News เป็น redirect — แกะ URL บทความจริงจากหน้าที่ proxy ส่งกลับมา (พยายามเร็ว ๆ ครั้งเดียว) */
+async function resolveGN(url){
+  if(!/news\.google\.com\/rss\/articles\//.test(String(url))) return url;
+  try{
+    const html = await fetchText('https://api.allorigins.win/raw?url=' + encodeURIComponent(url), 10000);
+    const m = html.match(/data-n-au="(https?:\/\/[^"]+)"/) || html.match(/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*rel="nofollow"/i);
+    if(m && m[1]){
+      const real = m[1].replace(/&amp;/g, '&');
+      if(!/news\.google\.|accounts\.google\./.test(real)) return real;
+    }
+  }catch(e){ /* ไม่แกะได้ก็ใช้ลิงก์ redirect เดิม — เปิดในเบราว์เซอร์ผู้ใช้ก็ไปถึงบทความจริง */ }
+  return url;
+}
+/* คัดเฉพาะเนื้อหาบทความจาก HTML ทั้งหน้า: ตัดเมนู/โฆษณา/คอมเมนต์ เหลือเนื้อหา + จัดรูป lazy-load */
+function extractArticleHTML(html, baseUrl){
+  try{
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    /* ห้ามลบ html/body เด็ดขาด — ธีม CMS มักใส่ class เช่น sidebar-right บน body แล้วกฎ junk จับทั้งหน้า */
+    doc.querySelectorAll('script,style,noscript,iframe,svg,form,button,input,select,textarea,nav,header,footer,aside,[role="navigation"],[role="banner"],[role="complementary"],.ad,.ads,[id*="ad-"],[class*="-ad"],[class*="advert"],[class*="banner"],[class*="share"],[class*="social"],[class*="related"],[class*="recommend"],[class*="comment"],[class*="sidebar"],[class*="menu"],[class*="nav-"],[class*="newsletter"],[class*="subscribe"],[class*="cookie"],[class*="footer"],[class*="breadcrumb"],[class*="popular"]').forEach(el => {
+      const t = el.tagName;
+      if(t !== 'HTML' && t !== 'BODY') el.remove();
+    });
+    /* เลือก container ตามลำดับความสำคัญ ไม่ใช่ document order (กัน <article> เปล่าของคอมเมนต์ Drupal) */
+    let root = null;
+    const sels = ['[itemprop="articleBody"]', '.entry-content', '.post-content', '.article-content', '.article-body', '.article-detail', '.content-detail', '.detail-content', '.news-detail', '#article-body', '#article-content', '.node-content', 'article', 'main'];
+    for(const sel of sels){
+      const el = doc.querySelector(sel);
+      if(el && (el.textContent || '').replace(/\s+/g, ' ').trim().length > 250){ root = el; break; }
+    }
+    if(!root){
+      let best = null, bestLen = 0;
+      doc.querySelectorAll('div, section').forEach(d => {
+        const ps = d.querySelectorAll('p').length;
+        const t = (d.textContent || '').replace(/\s+/g, ' ').trim();
+        if(ps >= 3 && t.length > bestLen){ best = d; bestLen = t.length; }
+      });
+      root = best;
+    }
+    if(!root) return '';
+    root.querySelectorAll('img').forEach(img => {
+      const lazy = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-lazy-src') || img.getAttribute('data-ll-src') || '';
+      let s = img.getAttribute('src') || '';
+      if(lazy) s = lazy;
+      s = absURL(s, baseUrl);
+      if(/^https?:/.test(s)){ img.setAttribute('src', s); img.removeAttribute('srcset'); img.removeAttribute('data-src'); }
+      else img.remove();
+    });
+    const frag = document.createElement('div');
+    let texts = 0;
+    Array.from(root.querySelectorAll('p, h2, h3, h4, blockquote, ul, ol, figure')).slice(0, 150).forEach(el => {
+      if(el.tagName === 'P' && (el.textContent || '').trim().length < 2) return;
+      if(el.tagName === 'P' || el.tagName === 'BLOCKQUOTE') texts += (el.textContent || '').replace(/\s+/g, ' ').trim().length;
+      frag.appendChild(el.cloneNode(true));
+    });
+    if(texts < 200) return '';
+    return sanitizeArticleHTML(frag.innerHTML, baseUrl);
+  }catch(e){ return ''; }
+}
+/* ทางถอยหลังสุด: ผ่าน r.jina.ai (reader แบบ markdown) แล้วแปลงเป็น HTML เรียบ ๆ */
+function mdToHtml(md){
+  const out = [];
+  let buf = [];
+  const flush = () => { if(buf.length){ const t = esc(buf.join(' ').trim()); if(t) out.push(`<p class="d-p">${t}</p>`); buf = []; } };
+  String(md).split('\n').slice(0, 500).forEach(ln => {
+    const l = ln.trim();
+    if(!l){ flush(); return; }
+    const m = l.match(/^!\[[^\]]*\]\((https?:[^)\s]+)/);
+    if(m){ flush(); out.push(`<figure><img src="${esc(m[1])}" alt=""></figure>`); return; }
+    if(/^#{1,4}\s/.test(l)){ flush(); out.push(`<h3>${esc(l.replace(/^#{1,4}\s/, ''))}</h3>`); return; }
+    buf.push(l.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1'));
+  });
+  flush();
+  return out.join('');
+}
+/* รวมทุกวิธีดึงฉบับเต็ม: proxy HTML → ตัดเนื้อหา → r.jina.ai */
+async function fetchFullText(url){
+  let html = '';
+  try{ html = await fetchViaProxies(url); }catch(e){ html = ''; }
+  if(html){
+    const out = extractArticleHTML(html, url);
+    if(out) return out;
+  }
+  try{
+    const md = await fetchText('https://r.jina.ai/' + url, 15000);
+    if(md && md.length > 400){ const out = mdToHtml(md); if(out.length > 300) return out; }
+  }catch(e){}
+  return '';
+}
 async function fetchArticleBody(i){
-  /* ข่าวไทย: เนื้อเต็มมากับฟีดอยู่แล้ว (WordPress content) — ไม่ต้องยิง API เพิ่ม */
+  /* ข่าวไทย: เนื้อเต็มมากับฟีดอยู่แล้ว (WordPress content) — ส่วนที่ยังไม่มี ดึงจากหน้าต้นฉบับให้อัตโนมัติ (V3.6.0) */
   if(i.thai){
     let fullHtml = i.fullHtml || '';
     if(!fullHtml){ const c = readArtCache()[i.id]; if(c && c.html) fullHtml = c.html; }
     if(i.fullHtml) writeArtCache(i.id, i.fullHtml);
+    if(!fullHtml){
+      const real = await resolveGN(i.url);
+      if(real && real !== i.url) i.url = real;
+      const ext = await fetchFullText(real);
+      if(ext){ fullHtml = ext; writeArtCache(i.id, ext); }
+    }
     const full = fullHtml ? sanitizeArticleHTML(fullHtml, i.url) : '';
     const story = i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : '';
     return `<div class="art-src">📰 เนื้อหาจาก ${esc(i.site)}${i.author && i.author !== i.site ? ' · ' + esc(i.author) : ''}</div>` +
       (full || story || '') +
-      `<div class="d-note">${full ? 'อ่านฉบับเต็มต่อได้ที่เว็บต้นฉบับ — กดปุ่มด้านล่าง' : 'ข่าวนี้เปิดอ่านที่เว็บต้นฉบับโดยตรง กดปุ่มด้านล่าง'}</div>
-      <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดอ่านที่ ${esc(i.site)} ↗</a>`;
+      `<div class="d-note">${full ? 'อ่านจบในแอปได้เลย — แหล่งที่มา: ' + esc(i.site) : 'ดึงฉบับเต็มอัตโนมัติไม่สำเร็จ (เว็บนี้บล็อกการดึงเนื้อหา) — เปิดอ่านที่ต้นฉบับ'}</div>
+      <a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดหน้าต้นฉบับ (${esc(i.site)}) ↗</a>`;
   }
   const cached = readArtCache()[i.id];
   if(cached && cached.html && Date.now() - cached.ts < ART_TTL) return cached.html;
@@ -296,8 +413,16 @@ async function fetchArticleBody(i){
     const story = sanitizeArticleHTML(it.text || '', '');
     const out = {n: 0, h: ''};
     hnCommentsHTML(it.children, out);
-    html = (story ? `<div class="art-story">${story}</div>` : '') +
-      (out.h ? `<div class="cm-grp"><div class="grp">💬 ความคิดเห็นบน Hacker News (${fmtN((it.children || []).length)} รายการ)</div>${out.h}</div>` : `<div class="d-note">ยังไม่มีข้อความหรือความคิดเห็นสำหรับเรื่องนี้บน Hacker News</div>`);
+    /* เรื่องลิงก์ภายนอกที่ไม่มีข้อความ: ดึงเนื้อหาจากหน้าต้นฉบับมาอ่านในแอป (V3.6.0) */
+    let ext = '';
+    let srcNote = '';
+    if(!story && i.url && /^https?:/.test(i.url) && hostOf(i.url).indexOf('news.ycombinator.com') !== 0){
+      ext = await fetchFullText(i.url);
+      if(ext) srcNote = `<div class="d-note">ดึงเนื้อหาจากหน้าต้นฉบับ (${esc(hostOf(i.url))}) โดยอัตโนมัติ — <a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดต้นฉบับ ↗</a></div>`;
+    }
+    html = (ext ? `<div class="art-src">🔗 เนื้อหาจาก ${esc(hostOf(i.url))}</div>` + ext + srcNote : '') +
+      (story ? `<div class="art-story">${story}</div>` : '') +
+      (out.h ? `<div class="cm-grp"><div class="grp">💬 ความคิดเห็นบน Hacker News (${fmtN((it.children || []).length)} รายการ)</div>${out.h}</div>` : (ext ? '' : `<div class="d-note">ยังไม่มีข้อความหรือความคิดเห็นสำหรับเรื่องนี้บน Hacker News</div>`));
   }else{
     const a = await fetchJSON(DEVTO + '/' + String(i.id).replace(/^d/, ''), 12000);
     const body = sanitizeArticleHTML(a.body_html || '', a.url || i.url);
@@ -940,6 +1065,9 @@ async function loadArticleInto(i){
   const seq = ++artSeq;
   const box = $('#d-article');
   if(!box) return;
+  const cachedNow = readArtCache()[i.id];
+  const needFetch = !cachedNow && ((i.thai && !i.fullHtml) || (isHN(i) && /^https?:/.test(i.url || '') && String(i.url).indexOf('news.ycombinator.com') !== 0));
+  if(needFetch) box.innerHTML = '<div class="d-note">⏳ กำลังดึงเนื้อหาฉบับเต็มจากหน้าต้นฉบับมาอ่านในแอป… (ราว 5-40 วินาที แล้วแต่เว็บที่มา)</div>';
   try{
     const html = await fetchArticleBody(i);
     if(seq !== artSeq || !cur || cur.id !== i.id) return;
@@ -1291,7 +1419,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.5.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.6.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
