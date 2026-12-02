@@ -964,6 +964,48 @@ function loadFilms(force){
   return mvLoading;
 }
 
+/* ---------- หน้าโรงหนัง (V3.8.0): ทางเข้าเฉพาะ UI แบบโรงหนัง — hero เรื่องฮิต + ตารางโปสเตอร์แนวตั้ง ---------- */
+let cineSub = 'all';
+function cineChipsHTML(){
+  const defs = [['all', 'ทั้งหมด', '✨'], ['mv-film', 'หนัง', '🎬'], ['mv-cartoon', 'การ์ตูน', '🐭'], ['mv-series', 'ซีรีส์', '📺']];
+  return defs.map(d => `<button class="chip ${cineSub === d[0] ? 'on' : ''}" data-act="cine-sub" data-cat="${d[0]}">${d[2]} ${d[1]}</button>`).join('');
+}
+function cineCard(i){
+  const c = CATS[i.cat], seen = seenSet().has(i.id);
+  return `<div class="pcard" data-act="open" data-id="${esc(i.id)}">
+    <div class="pimg">${coverHTML(i, 'pcv')}<span class="pplay">▶</span>${seen?'<span class="pseen">ดูแล้ว</span>':''}</div>
+    <div class="pbody"><b>${esc(i.title)}</b>
+      <div class="pmeta">${c.icon} ${c.name}${i.year ? ' · พ.ศ. ' + (i.year + 543) : ''}</div>
+      <div class="pmeta pm2">▶ ${fmtN(i.reactions)} ครั้งที่ดู</div></div></div>`;
+}
+function cineHero(i){
+  if(!i) return '';
+  return `<div class="chero" data-act="open" data-id="${esc(i.id)}">
+    <div class="chbg">${coverHTML(i, 'chimg')}</div>
+    <div class="chover">
+      <span class="ctag">เรื่องฮิตในโรงหนัง</span>
+      <b>${esc(i.title)}</b>
+      <div class="pmeta">${CATS[i.cat].name}${i.year ? ' · พ.ศ. ' + (i.year + 543) : ''} · ▶ ${fmtN(i.reactions)} ครั้งที่ดู</div>
+      <button class="cplay" data-act="open" data-id="${esc(i.id)}">▶ เล่นเลย</button>
+    </div></div>`;
+}
+function renderCine(){
+  const chips = $('#cine-chips'); if(chips) chips.innerHTML = cineChipsHTML();
+  const el = $('#cine-body'); if(!el) return;
+  const all = POOL.filter(i => i.movie);
+  const list = (cineSub === 'all' ? all : all.filter(i => i.cat === cineSub)).slice().sort((a,b) => (b.reactions||0) - (a.reactions||0));
+  if(!list.length){
+    el.innerHTML = `<div class="empty"><div class="em">🎬</div><p>${all.length ? 'ยังไม่มีเรื่องในหมวดนี้' : 'กำลังดึงรายการหนังจาก Internet Archive…<br>ถ้านานเกินไป อาจเป็นเพราะเครือข่ายของคุณเข้าถึง archive.org ไม่ได้ — ลองกดโหลดใหม่'}</p><button data-act="load-films">↻ ลองโหลดใหม่</button></div>`;
+    return;
+  }
+  const hero = cineHero(list[0]);
+  const grid = list.slice(1, 25).map(cineCard).join('');
+  el.innerHTML = hero +
+    `<div class="sec"><div class="sec-h"><h2>${list.length} เรื่องเลือกดูได้เลย</h2><span class="secsub">เล่นในแอป ไม่ต้องออกไปไหน</span></div>
+    <div class="pgrid">${grid}</div>
+    <div class="hint" style="padding:6px 16px 10px">เนื้อหาสาธารณสมบัติจาก Internet Archive (ถูกกฎหมาย 100%) — แอปนี้ไม่ดึงสตรีมที่ละเมิดลิขสิทธิ์ · หนังใหม่ที่ยังมีลิขสิทธิ์ดูได้ผ่านบริการที่ถือลิขสิทธิ์เท่านั้น</div></div>`;
+}
+
 /* ---------- helpers ---------- */
 function fmtN(v){
   if(v >= 1e6) return (v/1e6).toFixed(1).replace(/\.0$/,'') + 'M';
@@ -1005,6 +1047,7 @@ function switchTab(tab){
   const scr = $('#scr-' + tab); if(scr) scr.classList.add('on');
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if(tab === 'home') renderHome();
+  if(tab === 'cine') renderCine();
   if(tab === 'search'){ const qv = $('#q').value; qv.trim() ? doSearch(qv) : renderSearchDefault(); }
   if(tab === 'history') renderHistory();
   if(tab === 'favs') renderFavs();
@@ -1111,7 +1154,7 @@ function moviesHTML(){
   const all = POOL.filter(i => i.movie);
   if(!all.length) return '';
   const list = all.slice().sort((a,b) => (b.reactions||0) - (a.reactions||0)).slice(0, 10);
-  return `<div class="sec"><div class="sec-h"><h2>🎬 โรงหนังในแอป</h2><span class="secsub">สาธารณสมบัติ ${all.length} เรื่อง เล่นในแอปได้ทันที</span></div>
+  return `<div class="sec"><div class="sec-h"><h2>🎬 โรงหนังในแอป</h2><span class="secsub">สาธารณสมบัติ ${all.length} เรื่อง เล่นในแอปได้ทันที</span><span class="link" data-act="go-cine">เข้าโรงหนัง</span></div>
     <div class="grid">${list.map(cardHTML).join('')}</div>
     <div class="hint" style="padding:4px 2px 10px">หนัง · การ์ตูน · ซีรีส์คลาสสิกจาก Internet Archive (สาธารณสมบัติ) — กดดูได้ในแอปเลย หรือเลือกหมวดจากชิป 🎬 หนัง / 🐭 การ์ตูน / 📺 ซีรีส์ด้านบน</div></div>`;
 }
@@ -1583,7 +1626,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.7.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.8.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
@@ -1751,6 +1794,10 @@ document.addEventListener('click', e => {
     case 'kw': $('#q').value = el.dataset.kw; doSearch(el.dataset.kw, true); break;
     case 'recent-clear': S.recent = []; save(); renderSearchDefault(); break;
     case 'go-home': switchTab('home'); break;
+    /* ---- โรงหนัง (V3.8.0) ---- */
+    case 'go-cine': switchTab('cine'); break;
+    case 'cine-sub': cineSub = el.dataset.cat; renderCine(); break;
+    case 'load-films': toast('กำลังโหลดรายการหนังจาก Internet Archive…'); loadFilms(true).then(() => renderCine()).catch(() => renderCine()); break;
     case 'reset-int': S.int = {}; save(); toast('รีเซ็ตการแนะนำส่วนตัวแล้ว'); renderMe(); break;
     case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; save(); savePrefs(); applyTheme(); renderMe(); break;
     /* ---- บัญชีผู้ใช้ + การตั้งค่า ---- */
