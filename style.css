@@ -289,3 +289,6 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .seg button.on{background:var(--card);color:var(--primary);box-shadow:0 1px 5px rgba(0,0,0,.12)}
 html[data-font=s] .d-article{font-size:13px;line-height:1.75}
 html[data-font=l] .d-article{font-size:16px;line-height:1.95}
+/* ---------- โรงหนังในแอป (V3.7.0) ---------- */
+.pgplayer{width:100%;aspect-ratio:16/9;border-radius:14px;background:#000;display:block;margin:2px 0 6px;outline:none}
+.d-article video.pgplayer{box-shadow:0 4px 18px rgba(0,0,0,.25)}
