@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.0.0</title>
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.0.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#5b5fe9">
 <meta name="mobile-web-app-capable" content="yes">
@@ -337,7 +337,7 @@ html[data-font=l] .d-article{font-size:16px;line-height:1.95}
   <div class="splash" id="splash">
     <div class="big">P</div>
     <h1>PageGo</h1>
-    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.0.0</p>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.0.1</p>
     <div class="dot"></div>
   </div>
 
@@ -346,7 +346,7 @@ html[data-font=l] .d-article{font-size:16px;line-height:1.95}
       <div class="hdr">
         <div class="hdr-row">
           <div class="logo">P</div>
-          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + ดูหนังในแอป · โลก + ไทย + โรงหนัง · V4.0.0</span></div>
+          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + ดูหนังในแอป · โลก + ไทย + โรงหนัง · V4.0.1</span></div>
           <div class="hdr-ic">
             <button class="icbtn" data-act="go-cine" title="โรงหนัง — ดูหนัง/การ์ตูน/ซีรีส์ในแอป"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M7.5 4.5v15M16.5 4.5v15M3 9.2h4.5M3 14.8h4.5M16.5 9.2H21M16.5 14.8H21"/></svg></button>
             <button class="icbtn avbtn" data-act="hdr-user" id="hdr-av" title="บัญชีของฉัน / เข้าสู่ระบบ">👤</button>
@@ -1521,8 +1521,9 @@ function loadFilms(force){
     if(cache && !force && Date.now() - cache.ts < MV_TTL) return POOL.filter(i => i.movie);
     const seen = new Set((cache ? cache.items : []).map(i => i.id));
     const got = cache ? cache.items.slice() : [];
-    for(let s = 0; s < MCAT_LIST.length; s++){
-      const mc = MCAT_LIST[s];
+    const ordered = MCAT_LIST.filter(c => c.src).concat(MCAT_LIST.filter(c => !c.src)); /* V4.0.1: แหล่ง API ตรง (NASA/Commons) มาก่อน — เนื้อหาพร้อมเร็วและไม่ถูกค้างเมื่อ archive.org ช้าหรือใช้งานไม่ได้ */
+    for(let s = 0; s < ordered.length; s++){
+      const mc = ordered[s];
       let items = [];
       try{ items = await fetchMoviesCat(mc); }catch(e){ items = []; }
       const fresh = items.filter(i => !seen.has(i.id));
@@ -2202,7 +2203,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V4.0.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V4.0.1</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */

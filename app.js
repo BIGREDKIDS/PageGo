@@ -1049,8 +1049,9 @@ function loadFilms(force){
     if(cache && !force && Date.now() - cache.ts < MV_TTL) return POOL.filter(i => i.movie);
     const seen = new Set((cache ? cache.items : []).map(i => i.id));
     const got = cache ? cache.items.slice() : [];
-    for(let s = 0; s < MCAT_LIST.length; s++){
-      const mc = MCAT_LIST[s];
+    const ordered = MCAT_LIST.filter(c => c.src).concat(MCAT_LIST.filter(c => !c.src)); /* V4.0.1: แหล่ง API ตรง (NASA/Commons) มาก่อน — เนื้อหาพร้อมเร็วและไม่ถูกค้างเมื่อ archive.org ช้าหรือใช้งานไม่ได้ */
+    for(let s = 0; s < ordered.length; s++){
+      const mc = ordered[s];
       let items = [];
       try{ items = await fetchMoviesCat(mc); }catch(e){ items = []; }
       const fresh = items.filter(i => !seen.has(i.id));
@@ -1730,7 +1731,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V4.0.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V4.0.1</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */
