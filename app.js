@@ -26,16 +26,18 @@ const TCATS = {
   'tn-sport': {tag:'', name:'กีฬา',     icon:'⚽', grad:'g-sport'},
   'tn-ent':   {tag:'', name:'บันเทิง',   icon:'🎬', grad:'g-ent'}
 };
-/* หมวดโรงหนัง (V3.7.0 + V3.9.0) — 6 หมวดสาธารณสมบัติจาก Internet Archive ดูได้ในแอป ไม่ต้องเข้าต้นฉบับ */
+/* หมวดโรงหนัง (V3.7.0 + V3.9.0 + V4.0.0) — 8 หมวดสาธารณสมบัติ: 6 หมวดจาก Internet Archive + 🚀 NASA + 🎞️ Wikimedia Commons ดูจบในแอป */
 const MCATS = {
   'mv-film':    {tag:'', name:'หนัง',   icon:'🎬', grad:'g-ent',  sub:'movie',   q:'collection:(feature_films) AND mediatype:(movies)'},
   'mv-cartoon': {tag:'', name:'การ์ตูน', icon:'🐭', grad:'g-game', sub:'cartoon', q:'collection:(classic_cartoons) AND mediatype:(movies)'},
   'mv-series':  {tag:'', name:'ซีรีส์',  icon:'📺', grad:'g-news', sub:'series',  q:'collection:(classic_tv OR serials) AND mediatype:(movies)'},
   'mv-noir':    {tag:'', name:'ฟิล์มนัวร์', icon:'🕵️', grad:'g-news', sub:'noir',    q:'collection:(film_noir OR Film_Noir) AND mediatype:(movies)'},
   'mv-scifi':   {tag:'', name:'ไซไฟ/สยอง', icon:'👽', grad:'g-ent',  sub:'scifi',   q:'collection:(sci-fi_horror OR SciFi_Horror) AND mediatype:(movies)'},
-  'mv-classic': {tag:'', name:'คลาสสิก', icon:'🎞️', grad:'g-game', sub:'classic', q:'collection:(moviesandfilms) AND mediatype:(movies)'}
+  'mv-classic': {tag:'', name:'คลาสสิก', icon:'📽️', grad:'g-game', sub:'classic', q:'collection:(moviesandfilms) AND mediatype:(movies)'},
+  'mv-space':   {tag:'', name:'สารคดีอวกาศ', icon:'🚀', grad:'g-news', sub:'space',  src:'nasa'},
+  'mv-silent':  {tag:'', name:'หนังเงียบคลาสสิก', icon:'🎞️', grad:'g-ent', sub:'silent', src:'commons'}
 };
-const MV_CAT_BY_SUB = {movie:'mv-film', cartoon:'mv-cartoon', series:'mv-series', noir:'mv-noir', scifi:'mv-scifi', classic:'mv-classic'};
+const MV_CAT_BY_SUB = {movie:'mv-film', cartoon:'mv-cartoon', series:'mv-series', noir:'mv-noir', scifi:'mv-scifi', classic:'mv-classic', space:'mv-space', silent:'mv-silent'};
 const MCAT_LIST = Object.values(MCATS);
 const CATS = Object.assign({}, WORLD_CATS, TCATS, MCATS);
 const TAG2CAT = {};
@@ -403,6 +405,8 @@ async function fetchArticleBody(i){
     const cached = readArtCache()[i.id];
     if(cached && cached.html && Date.now() - cached.ts < ART_TTL) return cached.html;
     let html = '';
+    if(i.src === 'nasa'){ html = await nasaPlayerHTML(i); writeArtCache(i.id, html); return html; }
+    if(i.src === 'commons'){ html = commonsPlayerHTML(i); writeArtCache(i.id, html); return html; }
     try{
       const m = await fetchJSON('https://archive.org/metadata/' + encodeURIComponent(i.iaId), 12000);
       const files = (m && m.files) || [];
@@ -909,7 +913,106 @@ function normMovie(d, sub){
     score: Math.min(600, Math.round(Math.log10(dl + 1) * 120))
   };
 }
+/* ---------- แหล่งหนังอื่น (V4.0.0): ดึงแบบไปป์ไลน์บทความจากเว็บอื่น — NASA (สารคดีอวกาศ) + Wikimedia Commons (หนังเงียบคลาสสิก) ----------
+   NASA: images-api.nasa.gov (CORS เปิด * ยืนยันจริงแล้ว) — เนื้อหาของหน่วยงานรัฐสหรัฐฯ เป็นสาธารณสมบัติ 100%
+   Commons: commons.wikimedia.org/w/api.php (origin=* CORS) — เลือกเฉพาะไฟล์วิดีโอหนังเงียบยุคบุกเบิก (เมลียส ลูมิแยร์ ปอร์เตอร์ ฯลฯ) ที่เป็นสาธารณสมบัติ */
+const NASA_API = 'https://images-api.nasa.gov/search?media_type=video&page_size=10&q=';
+const NASA_TERMS = ['apollo mission', 'mars rover', 'hubble telescope', 'space station', 'space shuttle', 'solar system'];
+const WS_API = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Csize%7Cmime&iiurlwidth=420&gsrsearch=';
+const WS_TERMS = ['filetype:video Georges Méliès', 'filetype:video Edwin S. Porter', 'filetype:video Lumière', 'filetype:video Alice Guy', 'filetype:video Segundo de Chomón'];
+function normNASAFilm(dd, thumb){
+  const nasaId = String(dd.nasa_id || '').trim();
+  const title = iaOne(dd.title).trim();
+  if(!nasaId || !title) return null;
+  const desc = iaOne(dd.description).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420);
+  const ym = String(dd.date_created || '').match(/\d{4}/);
+  const year = ym ? parseInt(ym[0], 10) : 0;
+  return {
+    id: 'n' + nasaId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 44),
+    iaId: nasaId, movie: true, msub: 'space', cat: 'mv-space', src: 'nasa',
+    title, desc, year,
+    author: 'NASA',
+    site: 'NASA',
+    url: 'https://images.nasa.gov/details/' + encodeURIComponent(nasaId),
+    img: String(thumb || '').split('?')[0],
+    tags: [], reactions: 0, comments: 0, mins: 0,
+    ts: year ? new Date(year, 0, 1).getTime() : 0,
+    external: false, score: 0
+  };
+}
+function normCommonsFilm(p){
+  const ii = (p.imageinfo && p.imageinfo[0]) || null;
+  if(!ii) return null;
+  const mime = String(ii.mime || '');
+  if(!/^video\/(webm|ogg|mp4)$/i.test(mime)) return null;
+  const title = String(p.title || '').replace(/^File:/, '').replace(/\.(webm|ogv|ogg|mp4)$/i, '').trim();
+  if(!title) return null;
+  const ym = title.match(/\d{4}/);
+  const year = ym ? parseInt(ym[0], 10) : 0;
+  const dur = parseFloat(ii.duration) || 0;
+  return {
+    id: 'w' + p.pageid,
+    movie: true, msub: 'silent', cat: 'mv-silent', src: 'commons',
+    title, desc: '', year,
+    author: '',
+    site: 'Wikimedia Commons',
+    url: String(ii.descriptionurl || '').split('?')[0],
+    img: (String(ii.thumburl || '').split('?')[0]) || (String(ii.url || '').split('?')[0]),
+    file: String(ii.url || '').split('?')[0],
+    tags: [], reactions: 0, comments: 0,
+    mins: dur ? Math.max(1, Math.round(dur / 60)) : 0,
+    ts: year ? new Date(year, 0, 1).getTime() : 0,
+    external: false, score: 0
+  };
+}
+async function fetchNASAFilms(mc){
+  const out = [];
+  for(const t of NASA_TERMS){
+    try{
+      const d = JSON.parse(await fetchText(NASA_API + encodeURIComponent(t), 15000));
+      (((d && d.collection) && d.collection.items) || []).slice(0, 8).forEach(it => {
+        const dd = (it.data && it.data[0]) || {};
+        const th = (it.links && it.links[0] && it.links[0].href) || '';
+        const m = normNASAFilm(dd, th);
+        if(m) out.push(m);
+      });
+    }catch(e){ /* ข้ามคำค้นที่ขัดข้อง */ }
+    await sleep(350);
+  }
+  return out;
+}
+async function fetchCommonsFilms(mc){
+  const out = [];
+  for(const t of WS_TERMS){
+    try{
+      const d = JSON.parse(await fetchText(WS_API + encodeURIComponent(t), 15000));
+      const pages = (d && d.query && d.query.pages) || {};
+      Object.keys(pages).forEach(k => { const m = normCommonsFilm(pages[k]); if(m) out.push(m); });
+    }catch(e){ /* ข้ามคำค้นที่ขัดข้อง */ }
+    await sleep(350);
+  }
+  return out;
+}
+async function nasaPlayerHTML(i){
+  let src = '';
+  try{
+    const d = JSON.parse(await fetchText('https://images-api.nasa.gov/asset/' + encodeURIComponent(i.iaId), 15000));
+    const hrefs = (((d && d.collection) && d.collection.items) || []).map(x => String(x.href || '').replace(/^http:\/\//, 'https://'));
+    src = (hrefs.find(h => /~mobile\.mp4$/i.test(h)) || hrefs.find(h => /~medium\.mp4$/i.test(h)) || hrefs.find(h => /\.mp4$/i.test(h)) || '').split('?')[0];
+  }catch(e){ /* เหลือหน้าว่างแจ้งผู้ใช้ */ }
+  if(!src) return `<div class="empty"><div class="em">🎬</div><p>โหลดไฟล์วิดีโอไม่สำเร็จ — ลองเปิดใหม่อีกครั้ง</p></div>`;
+  return `<div class="art-src">🎬 ${esc(i.author || 'ภาพยนตร์สาธารณสมบัติ')}${i.year ? ' · ปี ' + (i.year + 543) : ''}</div>
+    <video class="pgplayer" controls playsinline preload="metadata" poster="${esc(i.img)}" src="${esc(src)}"></video>` +
+    (i.desc ? `<div style="margin-top:14px"><p class="d-p">${esc(i.desc)}</p></div>` : '');
+}
+function commonsPlayerHTML(i){
+  return `<div class="art-src">🎬 ${i.author ? esc(i.author) : 'ภาพยนตร์สาธารณสมบัติ'}${i.year ? ' · ปี ' + (i.year + 543) : ''}${i.mins ? ' · ' + i.mins + ' นาที' : ''}</div>
+    <video class="pgplayer" controls playsinline preload="metadata" poster="${esc(i.img)}" src="${esc(i.file)}"></video>` +
+    (i.desc ? `<div style="margin-top:14px"><p class="d-p">${esc(i.desc)}</p></div>` : '');
+}
 async function fetchMoviesCat(mc){
+  if(mc.src === 'nasa') return fetchNASAFilms(mc);
+  if(mc.src === 'commons') return fetchCommonsFilms(mc);
   const url = IA_SEARCH + encodeURIComponent(mc.q) + IA_TAIL;
   const parse = t => { const d = JSON.parse(t); return (((d && d.response) && d.response.docs) || []).map(x => normMovie(x, mc.sub)).filter(Boolean); };
   let lastErr = null;
@@ -968,7 +1071,7 @@ function loadFilms(force){
 /* ---------- หน้าโรงหนัง (V3.8.0): ทางเข้าเฉพาะ UI แบบโรงหนัง — hero เรื่องฮิต + ตารางโปสเตอร์แนวตั้ง ---------- */
 let cineSub = 'all';
 function cineChipsHTML(){
-  const defs = [['all', 'ทั้งหมด', '✨'], ['mv-film', 'หนัง', '🎬'], ['mv-cartoon', 'การ์ตูน', '🐭'], ['mv-series', 'ซีรีส์', '📺'], ['mv-noir', 'ฟิล์มนัวร์', '🕵️'], ['mv-scifi', 'ไซไฟ/สยอง', '👽'], ['mv-classic', 'คลาสสิก', '🎞️']];
+  const defs = [['all', 'ทั้งหมด', '✨'], ['mv-film', 'หนัง', '🎬'], ['mv-cartoon', 'การ์ตูน', '🐭'], ['mv-series', 'ซีรีส์', '📺'], ['mv-noir', 'ฟิล์มนัวร์', '🕵️'], ['mv-scifi', 'ไซไฟ/สยอง', '👽'], ['mv-classic', 'คลาสสิก', '📽️'], ['mv-space', 'สารคดีอวกาศ', '🚀'], ['mv-silent', 'หนังเงียบคลาสสิก', '🎞️']];
   return defs.map(d => `<button class="chip ${cineSub === d[0] ? 'on' : ''}" data-act="cine-sub" data-cat="${d[0]}">${d[2]} ${d[1]}</button>`).join('');
 }
 function cineCard(i){
@@ -977,7 +1080,7 @@ function cineCard(i){
     <div class="pimg">${coverHTML(i, 'pcv')}<span class="pplay">▶</span>${seen?'<span class="pseen">ดูแล้ว</span>':''}</div>
     <div class="pbody"><b>${esc(i.title)}</b>
       <div class="pmeta">${c.icon} ${c.name}${i.year ? ' · พ.ศ. ' + (i.year + 543) : ''}</div>
-      <div class="pmeta pm2">▶ ${fmtN(i.reactions)} ครั้งที่ดู</div></div></div>`;
+      <div class="pmeta pm2">${i.reactions ? '▶ ' + fmtN(i.reactions) + ' ครั้งที่ดู' : 'ดูได้ในแอปทันที'}</div></div></div>`;
 }
 function cineHero(i){
   if(!i) return '';
@@ -986,7 +1089,7 @@ function cineHero(i){
     <div class="chover">
       <span class="ctag">เรื่องฮิตในโรงหนัง</span>
       <b>${esc(i.title)}</b>
-      <div class="pmeta">${CATS[i.cat].name}${i.year ? ' · พ.ศ. ' + (i.year + 543) : ''} · ▶ ${fmtN(i.reactions)} ครั้งที่ดู</div>
+      <div class="pmeta">${CATS[i.cat].name}${i.year ? ' · พ.ศ. ' + (i.year + 543) : ''}${i.reactions ? ' · ▶ ' + fmtN(i.reactions) + ' ครั้งที่ดู' : ''}</div>
       <button class="cplay" data-act="open" data-id="${esc(i.id)}">▶ เล่นเลย</button>
     </div></div>`;
 }
@@ -1064,7 +1167,7 @@ function coverHTML(i, cls){
 function cardHTML(i){
   const c = CATS[i.cat], seen = seenSet().has(i.id);
   const meta = i.movie
-    ? `<span class="dv">▶ ${fmtN(i.reactions)} ครั้งที่ดู</span>·${i.year ? `<span class="dv">พ.ศ. ${i.year + 543}</span>·` : ''}<span class="dv">ดูในแอปได้</span>`
+    ? `${i.reactions ? `<span class="dv">▶ ${fmtN(i.reactions)} ครั้งที่ดู</span>·` : ''}${i.year ? `<span class="dv">พ.ศ. ${i.year + 543}</span>·` : ''}<span class="dv">ดูในแอปได้</span>`
     : `<span class="dv">${esc(i.site)}</span>·${i.reactions?`<span class="dv">❤ ${fmtN(i.reactions)}</span>·`:''}<span class="dv">${timeAgo(i.ts)}</span>`;
   return `<div class="gcard" data-act="open" data-id="${esc(i.id)}">
     <div class="cv ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}<span class="bdg">${i.movie ? '▶ ' + c.name : c.name}</span>${seen?'<span class="bdg seen">ดูแล้ว</span>':''}</div>
@@ -1085,7 +1188,7 @@ function rowHTML(i, mark, extra){
   const c = CATS[i.cat];
   const t = mark ? esc(i.title).replace(new RegExp(mark.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'), m => `<span class="mark">${m}</span>`) : esc(i.title);
   const meta = i.movie
-    ? `<span>▶ ${fmtN(i.reactions)} ครั้งที่ดู</span><span>·</span>${i.year ? `<span>พ.ศ. ${i.year + 543}</span><span>·</span>` : ''}<span>🎬 ดูในแอป</span>`
+    ? `${i.reactions ? `<span>▶ ${fmtN(i.reactions)} ครั้งที่ดู</span><span>·</span>` : ''}${i.year ? `<span>พ.ศ. ${i.year + 543}</span><span>·</span>` : ''}<span>🎬 ดูในแอป</span>`
     : `<span>${esc(i.site)}</span><span>·</span>${i.reactions?`<span>❤ ${fmtN(i.reactions)}</span><span>·</span>`:''}${i.comments?`<span>💬 ${fmtN(i.comments)}</span><span>·</span>`:''}${i.thai?`<span>${timeAgo(i.ts)}</span>`:''}`;
   return `<div class="lrow" data-act="open" data-id="${esc(i.id)}">
     <div class="lthumb ${c.grad}">${c.icon}${coverHTML(i, 'cvimg')}</div>
@@ -1237,7 +1340,7 @@ function renderDetail(){
   hero.className = 'd-hero ' + c.grad;
   hero.innerHTML = `${i.img ? coverHTML(i, 'cvimg') : c.icon}<span class="bdg">${c.icon} หมวด${c.name}</span>`;
   const stats = i.movie ? `
-    <div><b>${fmtN(i.reactions)}</b><span>ครั้งที่ดู</span></div>
+    ${i.reactions ? `<div><b>${fmtN(i.reactions)}</b><span>ครั้งที่ดู</span></div>` : ''}
     <div><b>${i.year ? i.year + 543 : '-'}</b><span>พ.ศ. ที่ออกฉาย</span></div>
     <div><b>${esc(c.name)}</b><span>ประเภท</span></div>` : `
     <div><b>${fmtN(i.reactions)}</b><span>ถูกใจ</span></div>
@@ -1627,7 +1730,7 @@ function renderMe(){
       <div class="row" data-act="install-app"><span class="em">📲</span><div class="grow">ติดตั้งแอปลงเครื่อง<div class="sub">เพิ่ม PageGo ไว้ในหน้าจอหลัก ใช้งานได้แม้ออฟไลน์</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
       <div class="row" data-act="about-src"><span class="em">🌐</span><div class="grow">แหล่งเนื้อหาของแอป<div class="sub">เนื้อหาโลก: Dev.to · Hacker News — ข่าวไทย: ไทยรัฐ · ข่าวสด · Workpoint TODAY · Blognone · BEARTAI · Google News ไทย</div></div><span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>
     </div>
-    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V3.9.0</div>`;
+    <div style="text-align:center;color:var(--muted);font-size:11px;padding:16px 0 4px">PageGo V4.0.0</div>`;
 }
 
 /* ---------- UI ของระบบล็อกอิน + แก้ไขโปรไฟล์ ---------- */

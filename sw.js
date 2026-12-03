@@ -1,5 +1,5 @@
 /* PageGo service worker — app shell cache (network-first, works on any host) */
-const CACHE = 'pagego-v3.9.0';
+const CACHE = 'pagego-v4.0.0';
 const SHELL = ['./', './app.js'];
 
 self.addEventListener('install', e => { self.skipWaiting(); });
