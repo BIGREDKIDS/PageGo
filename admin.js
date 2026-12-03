@@ -567,6 +567,11 @@ const ADMIN_ROW_HTML =
   }catch(e){ console.warn('PageGo admin patch failed', e); }
 })();
 
+/* ---------- V4.3.0 polish: บันทึกข้อผิดพลาดรันไทม์ลงบันทึกผู้ดูแล (จำกัดไม่ให้ล้น) ---------- */
+let _errN = 0;
+window.addEventListener('unhandledrejection', ev => { if(_errN++ > 30) return; try{ log('Promise error: ' + String((ev.reason && ev.reason.message) || ev.reason || '').slice(0, 80)); }catch(e){} });
+window.addEventListener('error', ev => { if(_errN++ > 30) return; try{ if(ev.message) log('JS error: ' + String(ev.message).slice(0, 80)); }catch(e){} });
+
 /* ---------- boot ---------- */
 applyEffects();
 if(location.hash === '#admin') setTimeout(openAdmin, 500);

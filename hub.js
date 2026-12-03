@@ -150,8 +150,9 @@ function goTo(i){
 }
 function restartAuto(){
   if(slideT) clearInterval(slideT);
-  slideT = setInterval(() => { if(featured().length > 1) goTo(slideI + 1); }, 5500);
+  slideT = setInterval(() => { if(document.hidden) return; if(featured().length > 1) goTo(slideI + 1); }, 5500);
 }
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ const h = $ph('#scr-hub'); if(h && h.classList.contains('on')) restartAuto(); } });
 
 /* ---------- เรนเดอร์: ชิปกรอง + ตาราง ---------- */
 function renderFilters(){
@@ -427,6 +428,10 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target && e.target.id === 'ph-pass'){ e.preventDefault(); phLogin(); }
   if(e.key === 'Enter' && e.target && e.target.closest && e.target.closest('.ph-slide')){ e.target.closest('.ph-slide').click(); }
+  /* V4.3.0 polish: เลื่อนสไลด์ด้วยลูกศรเมื่อโฟกัสอยู่ใน hero */
+  if((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement && document.activeElement.closest && document.activeElement.closest('.ph-hero')){
+    e.preventDefault(); goTo(slideI + (e.key === 'ArrowRight' ? 1 : -1));
+  }
 });
 document.addEventListener('submit', e => {
   if(e.target && e.target.id === 'ph-cf'){
