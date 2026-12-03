@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.2.0</title>
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.3.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#5b5fe9">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,13 +15,14 @@
 <link rel="apple-touch-icon" href="icons/icon.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="hub.css">
 </head>
 <body>
 <div id="app">
   <div class="splash" id="splash">
     <div class="big">P</div>
     <h1>PageGo</h1>
-    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.2.0</p>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.3.0</p>
     <div class="dot"></div>
   </div>
 
@@ -30,9 +31,8 @@
       <div class="hdr">
         <div class="hdr-row">
           <div class="logo">P</div>
-          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + ดูหนังในแอป · โลก + ไทย + โรงหนัง · V4.2.0</span></div>
+          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + โปรโมชั่น & คูปองในแอป · โลก + ไทย · V4.3.0</span></div>
           <div class="hdr-ic">
-            <button class="icbtn" data-act="go-cine" title="โรงหนัง — ดูหนัง/การ์ตูน/ซีรีส์ในแอป"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M7.5 4.5v15M16.5 4.5v15M3 9.2h4.5M3 14.8h4.5M16.5 9.2H21M16.5 14.8H21"/></svg></button>
             <button class="icbtn avbtn" data-act="hdr-user" id="hdr-av" title="บัญชีของฉัน / เข้าสู่ระบบ">👤</button>
             <button class="icbtn" data-act="refresh" title="โหลดเนื้อหาใหม่"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>
             <button class="icbtn" data-act="bell" title="แจ้งเตือน"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg><i class="dot" id="bell-dot"></i></button>
@@ -68,11 +68,35 @@
 
   <main class="screen" id="scr-cine">
     <div class="cine-top">
-      <div class="pgttl-row"><div class="pgttl">🎬 โรงหนัง PageGo</div><button class="linkbtn" data-act="load-films">↻ โหลดใหม่</button></div>
-      <div class="cine-sub">ดูหนัง · การ์ตูน · ซีรีส์ สาธารณสมบัติ — เล่นในแอปโดยตรง ไม่ต้องออกไปไหน</div>
+      <div class="pgttl-row"><div class="pgttl">🎬 โรงหนัง PageGo <small style="font-size:11px;color:var(--muted)">· โหมดผู้ดูแล</small></div><button class="linkbtn" data-act="load-films">↻ โหลดใหม่</button></div>
+      <div class="cine-sub">เฉพาะผู้ดูแลระบบเท่านั้น — ดูหนัง · การ์ตูน · ซีรีส์ สาธารณสมบัติ เล่นในแอปโดยตรง</div>
       <div class="chips" id="cine-chips"></div>
     </div>
     <div id="cine-body"></div>
+  </main>
+
+  <main class="screen" id="scr-hub">
+    <div class="ph-top">
+      <div class="pgttl-row">
+        <div class="pgttl ph-title"><span class="ph-mark">PH</span> PromoterHub</div>
+        <button class="ph-adminlink" data-ph="open-admin">🔐 จัดการ</button>
+      </div>
+      <div class="cine-sub">รวมแคมเปญเกม โฆษณา และคูปองเด็ด ๆ ไว้ที่เดียว — แตะการ์ดเพื่อเปิดลิงก์ (แทนที่โรงหนังตาม V4.3.0)</div>
+    </div>
+    <section class="ph-hero" id="ph-hero" aria-label="แคมเปญแนะนำ">
+      <div class="ph-slides" id="ph-slides"></div>
+      <button type="button" class="ph-arrow ph-prev" data-ph="slide-prev" aria-label="สไลด์ก่อนหน้า">‹</button>
+      <button type="button" class="ph-arrow ph-next" data-ph="slide-next" aria-label="สไลด์ถัดไป">›</button>
+      <div class="ph-dots" id="ph-dots"></div>
+    </section>
+    <div class="chips ph-filters" id="ph-filters" aria-label="กรองหมวดแคมเปญ"></div>
+    <div class="ph-grid" id="ph-grid"></div>
+    <div class="ph-empty" id="ph-empty" hidden>🎯 ไม่มีแคมเปญในหมวดนี้ — ลองเลือกหมวดอื่น</div>
+    <div class="ph-cp-head">🎟️ คูปอง & ข้อเสนอพิเศษ</div>
+    <div class="ph-cp-grid" id="ph-coupons"></div>
+    <div class="ph-empty" id="ph-cp-empty" hidden>🎟️ ยังไม่มีคูปองที่ใช้ได้ — โปรโมชั่นใหม่ทยอยเปิดทุกสัปดาห์</div>
+    <section class="ph-admin" id="ph-admin" hidden></section>
+    <div class="ph-foot">PromoterHub · ศูนย์รวมโปรโมชั่นเกมและโฆษณา<br>ข้อมูลทั้งหมดเป็นตัวอย่างสาธิต — ลิงก์ชี้ไป example.com เท่านั้น</div>
   </main>
 
   <main class="screen" id="scr-me">
@@ -83,7 +107,7 @@
   <nav class="nav" id="nav">
     <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 10.6 12 3.4l9 7.2V20a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 20Z"/><path d="M9.5 21.5v-6h5v6"/></svg><span>หน้าแรก</span></button>
     <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>ค้นหา</span></button>
-    <button data-tab="cine"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M7.5 4.5v15M16.5 4.5v15M3 9.2h4.5M3 14.8h4.5M16.5 9.2H21M16.5 14.8H21"/></svg><span>โรงหนัง</span></button>
+    <button data-tab="hub"><svg viewBox="0 0 24 24"><path d="M3.5 10.8 20.5 4.6v13.2L3.5 13.4Z"/><path d="M7.5 12v4.6a1.4 1.4 0 0 0 1.4 1.4h1.2a1.4 1.4 0 0 0 1.4-1.4V13.3"/></svg><span>โปรโมชั่น</span></button>
     <button data-tab="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.2v5l3.3 2"/></svg><span>ประวัติ</span></button>
     <button data-tab="favs"><svg viewBox="0 0 24 24"><path d="M12 20.3C7.2 16.9 3.5 13.6 3.5 9.7A4.6 4.6 0 0 1 8.2 5c1.6 0 3 .8 3.8 2 .8-1.2 2.2-2 3.8-2a4.6 4.6 0 0 1 4.7 4.7c0 3.9-3.7 7.2-8.5 10.6Z"/></svg><span>โปรด</span></button>
     <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5"/></svg><span>ฉัน</span></button>
@@ -155,7 +179,7 @@
   <div class="auth admin" id="admin">
     <div class="admin-shell">
       <div class="admin-top">
-        <div class="admin-brand">🛡️ <b>PageGo Admin</b><span id="ad-ver">V4.2.0</span></div>
+        <div class="admin-brand">🛡️ <b>PageGo Admin</b><span id="ad-ver">V4.3.0</span></div>
         <button class="icbtn" data-act="admin-close" title="ปิดแดชบอร์ด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="admin-login" id="ad-login">
@@ -184,5 +208,6 @@
 </div>
 <script src="app.js" defer></script>
 <script src="admin.js" defer></script>
+<script src="hub.js" defer></script>
 </body>
 </html>
