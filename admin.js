@@ -1,13 +1,15 @@
-/* ============ PageGo V4.2.0 — แดชบอร์ดผู้ดูแลระบบ (Admin Dashboard) ============
+/* ============ PageGo V4.3.0 — แดชบอร์ดผู้ดูแลระบบ (Admin Dashboard) ============
    ควบคุมทุกอย่างในระบบ: ผู้ใช้ · เนื้อหา · หมวดหมู่ · ประกาศ · โหมดบำรุงรักษา ·
    ธงฟีเจอร์สำหรับการพัฒนาต่อ · ศูนย์อัปเดต (version.json) · สำรอง/กู้คืน · บันทึกการทำงาน
+   V4.3.0: ย้ายโรงหนังไปไว้ในหน้า “ฉัน” แบบล็อครหัสผู้ดูแล + เปิดตัว PromoterHub แทนแท็บโรงหนังเดิม
    ข้อมูลทั้งหมดเก็บใน localStorage ของเครื่องนี้ (ไม่มีการส่งข้อมูลออก)
    หมายเหตุ: ไฟล์นี้โหลดหลัง app.js และใช้ตัวแปร global ของ app.js โดยตรง ($ esc toast fmtDT
-   hashPass readUsers writeUsers renderChips renderHome renderCine CATS WORLD_CATS TCATS MCATS S save POOL TAB) */
+   hashPass readUsers writeUsers renderChips renderHome renderCine CATS WORLD_CATS TCATS MCATS S save POOL TAB switchTab) */
 (function(){
 'use strict';
-const APPVER = '4.2.0';
+const APPVER = '4.3.0';
 const CHANGELOG = [
+  {v:'4.3.0', d:'ย้ายโรงหนังไปหน้า “ฉัน” ล็อคด้วยรหัสผู้ดูแล + เปิดตัวแท็บ PromoterHub (แคมเปญเกม/โฆษณา + คูปอง) แทนตำแหน่งเดิม'},
   {v:'4.2.0', d:'แดชบอร์ดผู้ดูแลระบบ: ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ โหมดบำรุงรักษา ธงฟีเจอร์ ศูนย์อัปเดต สำรอง/กู้คืน และบันทึกการทำงาน'},
   {v:'4.0.1', d:'โรงหนัง 8 หมวดจาก Internet Archive + NASA + Wikimedia Commons — เล่นจบในแอป'},
   {v:'3.9.0', d:'หนังเงียบคลาสสิกจาก Wikimedia Commons'},
@@ -17,7 +19,7 @@ const CHANGELOG = [
 ];
 const FLAGS = [
   {k:'forceAutoTr', n:'บังคับแปลไทยอัตโนมัติ', d:'เปิดให้ทุกบัญชีบนเครื่องนี้อ่านบทความต่างประเทศแบบแปลไทยทันที', real:true},
-  {k:'cinemaFirst', n:'การ์ดชวนเข้าโรงหนัง', d:'แทรกการ์ดโปรโมทโรงหนังไว้บนสุดของหน้าแรก', real:true},
+  {k:'cinemaFirst', n:'การ์ดชวนเข้า PromoterHub', d:'แทรกการ์ดโปรโมทแคมเปญ & คูปองของแท็บโปรโมชั่นไว้บนสุดของหน้าแรก', real:true},
   {k:'betaAI',      n:'แนะนำด้วย AI (เบตา)', d:'โมเดลจัดอันดับตามรสนิยมรายบุคคล — เตรียมโครงสร้าง config ไว้แล้ว รอเปิดในอัปเดตถัดไป', real:false},
   {k:'betaPodcast', n:'โหมดพอดแคสต์ (เบตา)', d:'แปลงบทความเป็นรายการเสียงต่อเนื่อง — รอเปิดในอัปเดตถัดไป', real:false},
   {k:'betaKids',    n:'โหมดเด็ก (เบตา)', d:'กรองเนื้อหาสยอง/นัวร์และภาษาแรง — รอเปิดในอัปเดตถัดไป', real:false}
@@ -56,15 +58,15 @@ function applyEffects(){
   }
   document.body.classList.toggle('pg-maint', !!c.maintenance); /* โหมดบำรุงรักษา */
   if(c.flags.forceAutoTr && S && !S.autoTr){ S.autoTr = true; save(); } /* ธงฟีเจอร์: บังคับแปลไทย */
-  if(!c.flags.cinemaFirst){ const p = $('#ad-cine-promo'); if(p) p.remove(); }
+  if(!c.flags.cinemaFirst){ ['ad-ph-promo','ad-cine-promo'].forEach(id => { const p = $('#' + id); if(p) p.remove(); }); }
 }
-setInterval(() => { /* ธงฟีเจอร์: การ์ดโปรโมทโรงหนัง — แทรกใหม่อัตโนมัติหลังหน้าแรกเรนเดอร์ทุกครั้ง */
+setInterval(() => { /* ธงฟีเจอร์: การ์ดโปรโมท PromoterHub — แทรกใหม่อัตโนมัติหลังหน้าแรกเรนเดอร์ทุกครั้ง */
   try{
     const a = ensure();
-    if(a.cfg.flags.cinemaFirst && TAB === 'home' && !$('#ad-cine-promo')){
+    if(a.cfg.flags.cinemaFirst && TAB === 'home' && !$('#ad-ph-promo')){
       const hc = $('#home-content');
       if(hc && hc.children.length) hc.insertAdjacentHTML('afterbegin',
-        `<div class="ad-promo" id="ad-cine-promo" data-act="go-cine"><span class="ad-promo-ic">🎬</span><div><b>โรงหนังเปิดแล้ววันนี้</b><span>ดูหนัง · การ์ตูน · ซีรีส์ ได้ในแอปทันที — แตะเพื่อเข้าโรงหนัง</span></div><i>▶</i></div>`);
+        `<div class="ad-promo" id="ad-ph-promo" data-act="go-hub"><span class="ad-promo-ic">🎯</span><div><b>PromoterHub — โปร & คูปองรวมที่เดียว</b><span>แคมเปญเกม · โฆษณา · คูปองเด็ด ๆ — แตะเพื่อเข้าแท็บโปรโมชั่น</span></div><i>▶</i></div>`);
     }
   }catch(e){}
 }, 1500);
@@ -85,14 +87,41 @@ async function tryLogin(){
   if(pw.length < 6){ err.textContent = 'รหัสต้องมีอย่างน้อย 6 ตัวอักษร'; return; }
   const a = ensure();
   const h = await hashPass(pw);
-  if(!a.passHash){ a.passHash = h; write(a); log('ตั้งรหัสผู้ดูแลครั้งแรก'); }
+  if(!a.passHash){ /* ครั้งแรกต้องใช้รหัสเริ่มต้น admin1234 เท่านั้น — กันคนแปลกหน้าตั้งรหัสเอง */ const def = await hashPass('admin1234'); if(h !== def){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง (รหัสเริ่มต้นคือ admin1234)'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; } a.passHash = def; write(a); log('ตั้งรหัสผู้ดูแลครั้งแรก (ค่าเริ่มต้น)'); }
   else if(a.passHash !== h){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; }
   unlocked = true;
+  if(cineIntent){ /* เข้ามาเพราะแตะ “โรงหนัง (ล็อค)” ในหน้าฉัน → พาเข้าโรงหนังทันที */
+    cineIntent = false;
+    log('ปลดล็อคโรงหนังด้วยรหัสผู้ดูแล');
+    openCine();
+    return;
+  }
   $('#ad-login').hidden = true; $('#ad-main').hidden = false;
   renderTab();
   toast('เข้าแดชบอร์ดผู้ดูแลแล้ว 🛡️');
 }
-function lockAdmin(){ unlocked = false; closeAdmin(); toast('ล็อกแดชบอร์ดแล้ว — เข้าใหม่ต้องใช้รหัสผู้ดูแล'); }
+function lockAdmin(){ unlocked = false; cineIntent = false; closeAdmin(); toast('ล็อกแดชบอร์ดแล้ว — เข้าใหม่ต้องใช้รหัสผู้ดูแล'); }
+
+/* ---------- V4.3.0: โรงหนัง — ล็อคสำหรับผู้ดูแลเท่านั้น ----------
+   ผู้ใช้ทั่วไปเข้าไม่ได้ทุกทาง (แท็บถูกถอด ปุ่มหน้าแรกถูกถอด)
+   ทางเข้าเดียวคือหน้า “ฉัน” → ต้องปลดล็อคด้วยรหัสผู้ดูแลก่อน */
+let cineIntent = false;
+function cineOK(){
+  if(unlocked) return true;
+  try{ return sessionStorage.getItem('pg_cine_ok') === '1'; }catch(e){ return false; }
+}
+function openCine(){
+  try{ sessionStorage.setItem('pg_cine_ok', '1'); }catch(e){}
+  closeAdmin();
+  switchTab('cine');
+  toast('เปิดโรงหนังแล้ว 🎬 (โหมดผู้ดูแล — ปิดแท็บแล้วจะล็อคใหม่)');
+}
+function requestCine(){
+  if(cineOK()){ openCine(); return; }
+  cineIntent = true;
+  openAdmin();
+  toast('โรงหนังเฉพาะผู้ดูแล — ใส่รหัสผู้ดูแลเพื่อปลดล็อค 🔐');
+}
 
 /* ---------- tabs ---------- */
 let ADT = 'dash';
@@ -107,7 +136,7 @@ function vDash(){
   const a = ensure(), c = a.cfg;
   const users = readUsers();
   let bytes = 0;
-  try{ ['pagego_v3','pg_users_v1','pg_admin_v1','pg_feed_v3','pg_art_v1'].forEach(k => bytes += ((localStorage.getItem(k) || '').length * 2)); }catch(e){}
+  try{ ['pagego_v3','pg_users_v1','pg_admin_v1','pg_feed_v3','pg_art_v1','ph_campaigns_v1','ph_coupons_v1'].forEach(k => bytes += ((localStorage.getItem(k) || '').length * 2)); }catch(e){}
   return `
   <div class="ad-grp">ภาพรวมระบบ — ข้อมูลทั้งหมดอยู่บนเครื่องนี้</div>
   <div class="ad-stats">
@@ -352,6 +381,8 @@ document.addEventListener('click', e => {
   if(act === 'admin-open'){ e.preventDefault(); e.stopPropagation(); openAdmin(); return; }
   if(act === 'admin-close'){ closeAdmin(); return; }
   if(act === 'admin-ban-x'){ const a = ensure(); a.cfg.announcement = null; write(a); log('ผู้ใช้ปิดประกาศ'); applyEffects(); return; }
+  if(act === 'cine-open'){ e.preventDefault(); e.stopPropagation(); requestCine(); return; } /* หน้าฉัน: โรงหนัง (ล็อค) */
+  if(act === 'go-hub'){ e.preventDefault(); e.stopPropagation(); switchTab('hub'); return; } /* การ์ดโปรโมทบนหน้าแรก */
   const adm = $('#admin');
   if(!adm || !adm.classList.contains('show')) return;
   switch(act){
@@ -477,8 +508,12 @@ function mergeCustom(){
   return added > 0;
 }
 const ADMIN_ROW_HTML =
-  '<div class="grp">ผู้ดูแลระบบ (V4.2.0)</div>' +
-  '<div class="set"><div class="row" data-act="admin-open"><span class="em">🛡️</span>' +
+  '<div class="grp">ผู้ดูแลระบบ (V4.3.0)</div>' +
+  '<div class="set">' +
+  '<div class="row" data-act="cine-open"><span class="em">🎬</span>' +
+  '<div class="grow">โรงหนัง (ล็อค)<div class="sub">ย้ายมาไว้ที่นี้ตาม V4.3.0 — เฉพาะผู้ดูแลระบบ แตะเพื่อปลดล็อคด้วยรหัสผู้ดูแล 🔒</div></div>' +
+  '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>' +
+  '<div class="row" data-act="admin-open"><span class="em">🛡️</span>' +
   '<div class="grow">แดชบอร์ดผู้ดูแลระบบ (Admin)<div class="sub">ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ ธงฟีเจอร์ อัปเดต และสำรองข้อมูลทั้งระบบ</div></div>' +
   '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div></div>';
 (function patchApp(){
@@ -507,6 +542,12 @@ const ADMIN_ROW_HTML =
       const off = ensure().cfg.disabledCats || [];
       off.forEach(k => { const el = document.querySelector('#cine-chips .chip[data-cat="' + k + '"]'); if(el) el.remove(); });
     };
+    /* V4.3.0: ล็อคโรงหนัง — ไม่ว่าใครเรียก switchTab('cine') ผู้ใช้ทั่วไปจะโดนพาไปหน้าปลดล็อคเสมอ */
+    const _switchTab = switchTab;
+    switchTab = function(tab){
+      if(tab === 'cine' && !cineOK()){ requestCine(); return; }
+      _switchTab(tab);
+    };
     /* หน้า “ฉัน”: แทรกทางเข้าแดชบอร์ด + อัปเดตเลขเวอร์ชันท้ายหน้า */
     const _renderMe = renderMe;
     renderMe = function(){
@@ -518,7 +559,7 @@ const ADMIN_ROW_HTML =
         else body.insertAdjacentHTML('beforeend', ADMIN_ROW_HTML);
       }
       const foot = Array.from(body.querySelectorAll('div')).find(d => !d.children.length && /PageGo V\d/.test(d.textContent));
-      if(foot) foot.textContent = 'PageGo V4.2.0';
+      if(foot) foot.textContent = 'PageGo V4.3.0';
     };
     /* เผื่อกรณีฟีดจากแคชโหลดก่อน patch: ยัดเนื้อหาของแอดมินซ้ำอีกครั้งหลังบูต */
     setTimeout(() => { try{ if(mergeCustom() && TAB === 'home') renderHome(); }catch(e){} }, 2200);
@@ -530,5 +571,5 @@ const ADMIN_ROW_HTML =
 applyEffects();
 if(location.hash === '#admin') setTimeout(openAdmin, 500);
 /* debug/test handle (ใช้ในคอนโซลได้: PGADMIN.open() / PGADMIN.tab('users')) */
-window.PGADMIN = {version: APPVER, open: openAdmin, close: closeAdmin, ensure, log, tab: t => { ADT = t; renderTab(); }};
+window.PGADMIN = {version: APPVER, open: openAdmin, close: closeAdmin, ensure, log, tab: t => { ADT = t; renderTab(); }, cine: requestCine, cineOK};
 })();
