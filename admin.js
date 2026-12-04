@@ -7,8 +7,9 @@
    hashPass readUsers writeUsers renderChips renderHome renderCine CATS WORLD_CATS TCATS MCATS S save POOL TAB switchTab) */
 (function(){
 'use strict';
-const APPVER = '4.3.0';
+const APPVER = '4.3.1';
 const CHANGELOG = [
+  {v:'4.3.1', d:'ซ่อนโรงหนังจากผู้ใช้ทั่วไป 100% — แถวเข้าโรงหนังในหน้า “ฉัน” แสดงเฉพาะหลังปลดล็อคด้วยรหัสผู้ดูแล เพิ่มปุ่ม “เปิดโรงหนัง” ในแดชบอร์ดผู้ดูแล และผู้ใช้ทั่วไปไม่โหลดคลังหนังเลย (บูตเร็วขึ้น)'},
   {v:'4.3.0', d:'ย้ายโรงหนังไปหน้า “ฉัน” ล็อคด้วยรหัสผู้ดูแล + เปิดตัวแท็บ PromoterHub (แคมเปญเกม/โฆษณา + คูปอง) แทนตำแหน่งเดิม'},
   {v:'4.2.0', d:'แดชบอร์ดผู้ดูแลระบบ: ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ โหมดบำรุงรักษา ธงฟีเจอร์ ศูนย์อัปเดต สำรอง/กู้คืน และบันทึกการทำงาน'},
   {v:'4.0.1', d:'โรงหนัง 8 หมวดจาก Internet Archive + NASA + Wikimedia Commons — เล่นจบในแอป'},
@@ -90,6 +91,7 @@ async function tryLogin(){
   if(!a.passHash){ /* ครั้งแรกต้องใช้รหัสเริ่มต้น admin1234 เท่านั้น — กันคนแปลกหน้าตั้งรหัสเอง */ const def = await hashPass('admin1234'); if(h !== def){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง (รหัสเริ่มต้นคือ admin1234)'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; } a.passHash = def; write(a); log('ตั้งรหัสผู้ดูแลครั้งแรก (ค่าเริ่มต้น)'); }
   else if(a.passHash !== h){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; }
   unlocked = true;
+  try{ renderMe(); }catch(e){} /* V4.3.1: รีเฟรชแถวผู้ดูแล/โรงหนังในหน้า “ฉัน” ทันทีหลังเข้าระบบ */
   if(cineIntent){ /* เข้ามาเพราะแตะ “โรงหนัง (ล็อค)” ในหน้าฉัน → พาเข้าโรงหนังทันที */
     cineIntent = false;
     log('ปลดล็อคโรงหนังด้วยรหัสผู้ดูแล');
@@ -114,6 +116,8 @@ function openCine(){
   try{ sessionStorage.setItem('pg_cine_ok', '1'); }catch(e){}
   closeAdmin();
   switchTab('cine');
+  /* V4.3.1: คลังหนังถูกกั้นไม่ให้โหลดขณะล็อค — เปิดโรงหนังเมื่อไหร่ค่อยโหลดและวาดผลใหม่ */
+  try{ loadFilms(false).then(() => { try{ renderCine(); }catch(e){} }).catch(() => {}); }catch(e){}
   toast('เปิดโรงหนังแล้ว 🎬 (โหมดผู้ดูแล — ปิดแท็บแล้วจะล็อคใหม่)');
 }
 function requestCine(){
@@ -155,6 +159,7 @@ function vDash(){
     <button class="ad-btn" data-act="ad-tab" data-adt="content">🎬 เพิ่มหนัง/บทความเข้าระบบ</button>
     <button class="ad-btn" data-act="ad-tab" data-adt="system">📢 ออกประกาศ / ตั้งค่าระบบ</button>
     <button class="ad-btn" data-act="ad-tab" data-adt="update">🚀 ตรวจสอบอัปเดต / สำรองข้อมูล</button>
+    <button class="ad-btn" data-act="dash-cine">🎬 เปิดโรงหนัง (โหมดผู้ดูแล — ทางเข้าเดียวของระบบหนัง)</button>
   </div>
   <div class="ad-hint">ทุกการเปลี่ยนแปลงมีผลทันทีกับแอปบนเครื่องนี้ และบันทึกลง “📜 บันทึก” เสมอ</div>`;
 }
@@ -388,6 +393,7 @@ document.addEventListener('click', e => {
   switch(act){
     case 'ad-tab': ADT = el.dataset.adt || 'dash'; renderTab(); break;
     case 'admin-go': tryLogin(); break;
+    case 'dash-cine': log('เปิดโรงหนังจากแดชบอร์ดผู้ดูแล'); openCine(); break;
     case 'ad-lock': lockAdmin(); break;
     case 'ad-u-admin': {
       const users = readUsers(); const u = users.find(x => x.id === el.dataset.id);
@@ -507,15 +513,20 @@ function mergeCustom(){
   cs.forEach(i => { if(i && i.id && !have.has(i.id)){ POOL.unshift(registerItem(i)); added++; } });
   return added > 0;
 }
-const ADMIN_ROW_HTML =
-  '<div class="grp">ผู้ดูแลระบบ (V4.3.0)</div>' +
-  '<div class="set">' +
-  '<div class="row" data-act="cine-open"><span class="em">🎬</span>' +
-  '<div class="grow">โรงหนัง (ล็อค)<div class="sub">ย้ายมาไว้ที่นี้ตาม V4.3.0 — เฉพาะผู้ดูแลระบบ แตะเพื่อปลดล็อคด้วยรหัสผู้ดูแล 🔒</div></div>' +
-  '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>' +
-  '<div class="row" data-act="admin-open"><span class="em">🛡️</span>' +
-  '<div class="grow">แดชบอร์ดผู้ดูแลระบบ (Admin)<div class="sub">ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ ธงฟีเจอร์ อัปเดต และสำรองข้อมูลทั้งระบบ</div></div>' +
-  '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div></div>';
+/* V4.3.1: แถว “โรงหนัง” แสดงเฉพาะหลังปลดล็อค — ผู้ใช้ทั่วไปมองไม่เห็นโรงหนังเลยสักจุด */
+function adminRowsHTML(){
+  let h = '<div class="grp">ผู้ดูแลระบบ (V4.3.1)</div>' +
+    '<div class="set">' +
+    '<div class="row" data-act="admin-open"><span class="em">🛡️</span>' +
+    '<div class="grow">แดชบอร์ดผู้ดูแลระบบ (Admin)<div class="sub">ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ ธงฟีเจอร์ อัปเดต และสำรองข้อมูลทั้งระบบ</div></div>' +
+    '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>';
+  if(cineOK()){
+    h += '<div class="row" data-act="cine-open"><span class="em">🎬</span>' +
+      '<div class="grow">โรงหนัง (โหมดผู้ดูแล)<div class="sub">ปลดล็อคแล้ว — แตะเพื่อเข้าหน้าโรงหนัง (ปิดแท็บ/เบราว์เซอร์แล้วจะล็อคใหม่)</div></div>' +
+      '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>';
+  }
+  return h + '</div>';
+}
 (function patchApp(){
   try{
     /* ฟีด: ห้ามเนื้อหาของแอดมินหายเมื่อโหลด/รีเฟรชทุกแหล่ง */
@@ -528,6 +539,12 @@ const ADMIN_ROW_HTML =
     /* หน้าอ่าน/โรงหนัง: เนื้อหาของแอดมินเล่น-อ่านจากข้อมูลในเครื่องทั้งหมด */
     const _fetchArticleBody = fetchArticleBody;
     fetchArticleBody = function(i){ return (i && i.src === 'custom') ? Promise.resolve(customBodyHTML(i)) : _fetchArticleBody(i); };
+    /* V4.3.1: คลังหนังเป็นของผู้ดูแลเท่านั้น — ผู้ใช้ทั่วไปไม่โหลดหนังเลย (บูตเร็วขึ้น ประหยัดเน็ต) */
+    const _loadFilms = loadFilms;
+    loadFilms = function(force){
+      if(!cineOK()) return Promise.resolve([]);
+      return _loadFilms(force);
+    };
     /* ชิปหมวดหน้าแรก: ซ่อนหมวดที่แอดมินปิด */
     const _renderChips = renderChips;
     renderChips = function(){
@@ -553,13 +570,17 @@ const ADMIN_ROW_HTML =
     renderMe = function(){
       _renderMe();
       const body = $('#me-body'); if(!body) return;
-      if(!body.querySelector('[data-act="admin-open"]')){
+      /* V4.3.1: สร้าง/รีเฟรชกล่องแถวผู้ดูแลทุกครั้ง — แถวโรงหนังโผล่เฉพาะเมื่อ cineOK() เท่านั้น */
+      let box = body.querySelector('#ad-me-rows');
+      if(!box){
+        box = document.createElement('div'); box.id = 'ad-me-rows';
         const anchor = Array.from(body.querySelectorAll('.grp')).find(g => g.textContent.indexOf('แอปและแหล่งเนื้อหา') >= 0);
-        if(anchor) anchor.insertAdjacentHTML('beforebegin', ADMIN_ROW_HTML);
-        else body.insertAdjacentHTML('beforeend', ADMIN_ROW_HTML);
+        if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+        else body.appendChild(box);
       }
+      box.innerHTML = adminRowsHTML();
       const foot = Array.from(body.querySelectorAll('div')).find(d => !d.children.length && /PageGo V\d/.test(d.textContent));
-      if(foot) foot.textContent = 'PageGo V4.3.0';
+      if(foot) foot.textContent = 'PageGo V' + APPVER;
     };
     /* เผื่อกรณีฟีดจากแคชโหลดก่อน patch: ยัดเนื้อหาของแอดมินซ้ำอีกครั้งหลังบูต */
     setTimeout(() => { try{ if(mergeCustom() && TAB === 'home') renderHome(); }catch(e){} }, 2200);
