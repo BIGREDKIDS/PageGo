@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.3.1</title>
+<title>PageGo — ค้นพบเนื้อหาที่คุณชอบ · V4.4.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#5b5fe9">
 <meta name="color-scheme" content="light dark">
@@ -14,10 +14,6 @@
 <meta name="description" content="PageGo — รวบรวมและค้นพบเนื้อหาจริงจากแหล่งทั่วโลก: บทความ ข่าวไทย/ต่างประเทศ โปรโมชั่นเกมและคูปอง ติดตั้งเป็นแอปและใช้งานออฟไลน์ได้">
 <link rel="preconnect" href="https://dev.to" crossorigin>
 <link rel="dns-prefetch" href="https://hn.algolia.com">
-<link rel="dns-prefetch" href="https://images-api.nasa.gov">
-<link rel="dns-prefetch" href="https://commons.wikimedia.org">
-<link rel="dns-prefetch" href="https://upload.wikimedia.org">
-<link rel="dns-prefetch" href="https://archive.org">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -29,7 +25,7 @@
   <div class="splash" id="splash">
     <div class="big">P</div>
     <h1>PageGo</h1>
-    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.3.1</p>
+    <p>ค้นพบเนื้อหาที่คุณชอบ · V4.4.0</p>
     <div class="dot"></div>
   </div>
 
@@ -38,7 +34,7 @@
       <div class="hdr">
         <div class="hdr-row">
           <div class="logo">P</div>
-          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + โปรโมชั่น & คูปองในแอป · โลก + ไทย · V4.3.1</span></div>
+          <div class="brand"><b>PageGo</b><span>อ่านจบทุกเรื่อง + โปรโมชั่น & คูปองในแอป · โลก + ไทย · V4.4.0</span></div>
           <div class="hdr-ic">
             <button class="icbtn avbtn" data-act="hdr-user" id="hdr-av" title="บัญชีของฉัน / เข้าสู่ระบบ">👤</button>
             <button class="icbtn" data-act="refresh" title="โหลดเนื้อหาใหม่"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg></button>
@@ -73,14 +69,6 @@
     <div id="favs-body"></div>
   </main>
 
-  <main class="screen" id="scr-cine">
-    <div class="cine-top">
-      <div class="pgttl-row"><div class="pgttl">🎬 โรงหนัง PageGo <small style="font-size:11px;color:var(--muted)">· โหมดผู้ดูแล</small></div><button class="linkbtn" data-act="load-films">↻ โหลดใหม่</button></div>
-      <div class="cine-sub">เฉพาะผู้ดูแลระบบเท่านั้น — ดูหนัง · การ์ตูน · ซีรีส์ สาธารณสมบัติ เล่นในแอปโดยตรง</div>
-      <div class="chips" id="cine-chips"></div>
-    </div>
-    <div id="cine-body"></div>
-  </main>
 
   <main class="screen" id="scr-hub">
     <div class="ph-top">
@@ -88,7 +76,7 @@
         <div class="pgttl ph-title"><span class="ph-mark">PH</span> PromoterHub</div>
         <button class="ph-adminlink" data-ph="open-admin">🔐 จัดการ</button>
       </div>
-      <div class="cine-sub">รวมแคมเปญเกม โฆษณา และคูปองเด็ด ๆ ไว้ที่เดียว — แตะการ์ดเพื่อเปิดลิงก์ (แทนที่โรงหนังตาม V4.3.0)</div>
+      <div class="pg-sub">รวมแคมเปญเกม โฆษณา และคูปองเด็ด ๆ ไว้ที่เดียว — แตะการ์ดเพื่อเปิดลิงก์</div>
     </div>
     <section class="ph-hero" id="ph-hero" aria-label="แคมเปญแนะนำ">
       <div class="ph-slides" id="ph-slides"></div>
@@ -186,7 +174,7 @@
   <div class="auth admin" id="admin">
     <div class="admin-shell">
       <div class="admin-top">
-        <div class="admin-brand">🛡️ <b>PageGo Admin</b><span id="ad-ver">V4.3.1</span></div>
+        <div class="admin-brand">🛡️ <b>PageGo Admin</b><span id="ad-ver">V4.4.0</span></div>
         <button class="icbtn" data-act="admin-close" title="ปิดแดชบอร์ด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="admin-login" id="ad-login">

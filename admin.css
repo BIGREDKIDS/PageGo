@@ -57,7 +57,7 @@
 .pg-ban-in b{font-size:12.5px;display:block}
 .pg-ban-in span{font-size:11px;opacity:.9;display:block;margin-top:2px;line-height:1.5}
 .pg-ban-x{border:none;background:rgba(255,255,255,.22);color:#fff;width:24px;height:24px;border-radius:50%;font-size:11px;cursor:pointer;flex:0 0 24px}
-/* การ์ดโปรโมทโรงหนัง (ธงฟีเจอร์) */
+/* การ์ดโปรโมทแท็บโปรโมชั่น (ธงฟีเจอร์) */
 .ad-promo{margin:12px 16px 2px;background:linear-gradient(135deg,#232338,#3a3a5c);color:#fff;border-radius:16px;padding:14px;display:flex;align-items:center;gap:12px;cursor:pointer;box-shadow:0 8px 20px rgba(35,35,56,.4)}
 .ad-promo-ic{font-size:24px}
 .ad-promo div{flex:1;min-width:0}

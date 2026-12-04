@@ -1,14 +1,15 @@
 /* ============ PageGo V4.3.0 — แดชบอร์ดผู้ดูแลระบบ (Admin Dashboard) ============
    ควบคุมทุกอย่างในระบบ: ผู้ใช้ · เนื้อหา · หมวดหมู่ · ประกาศ · โหมดบำรุงรักษา ·
    ธงฟีเจอร์สำหรับการพัฒนาต่อ · ศูนย์อัปเดต (version.json) · สำรอง/กู้คืน · บันทึกการทำงาน
-   V4.3.0: ย้ายโรงหนังไปไว้ในหน้า “ฉัน” แบบล็อครหัสผู้ดูแล + เปิดตัว PromoterHub แทนแท็บโรงหนังเดิม
+   V4.4.0: นำระบบโรงหนังออกทั้งหมด (UI/ล็อค/ฟอร์ม/คลังแคช) — แอปเหลือข่าว+บทความ, PromoterHub, แดชบอร์ดผู้ดูแล
    ข้อมูลทั้งหมดเก็บใน localStorage ของเครื่องนี้ (ไม่มีการส่งข้อมูลออก)
    หมายเหตุ: ไฟล์นี้โหลดหลัง app.js และใช้ตัวแปร global ของ app.js โดยตรง ($ esc toast fmtDT
-   hashPass readUsers writeUsers renderChips renderHome renderCine CATS WORLD_CATS TCATS MCATS S save POOL TAB switchTab) */
+   hashPass readUsers writeUsers renderChips renderHome CATS WORLD_CATS TCATS S save POOL TAB switchTab) */
 (function(){
 'use strict';
-const APPVER = '4.3.1';
+const APPVER = '4.4.0';
 const CHANGELOG = [
+  {v:'4.4.0', d:'นำระบบโรงหนังออกทั้งหมด — หน้าโรงหนัง ระบบล็อค ฟอร์มหนัง/ซีรีส์ในแดชบอร์ด การค้นหา/โหลดคลังหนังจากภายนอก และแคชหนัง (เครื่องผู้ใช้เก่าล้างอัตโนมัติ) — ข่าว/บทความ + PromoterHub + แดชบอร์ดครบเหมือนเดิม'},
   {v:'4.3.1', d:'ซ่อนโรงหนังจากผู้ใช้ทั่วไป 100% — แถวเข้าโรงหนังในหน้า “ฉัน” แสดงเฉพาะหลังปลดล็อคด้วยรหัสผู้ดูแล เพิ่มปุ่ม “เปิดโรงหนัง” ในแดชบอร์ดผู้ดูแล และผู้ใช้ทั่วไปไม่โหลดคลังหนังเลย (บูตเร็วขึ้น)'},
   {v:'4.3.0', d:'ย้ายโรงหนังไปหน้า “ฉัน” ล็อคด้วยรหัสผู้ดูแล + เปิดตัวแท็บ PromoterHub (แคมเปญเกม/โฆษณา + คูปอง) แทนตำแหน่งเดิม'},
   {v:'4.2.0', d:'แดชบอร์ดผู้ดูแลระบบ: ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ โหมดบำรุงรักษา ธงฟีเจอร์ ศูนย์อัปเดต สำรอง/กู้คืน และบันทึกการทำงาน'},
@@ -25,7 +26,7 @@ const FLAGS = [
   {k:'betaPodcast', n:'โหมดพอดแคสต์ (เบตา)', d:'แปลงบทความเป็นรายการเสียงต่อเนื่อง — รอเปิดในอัปเดตถัดไป', real:false},
   {k:'betaKids',    n:'โหมดเด็ก (เบตา)', d:'กรองเนื้อหาสยอง/นัวร์และภาษาแรง — รอเปิดในอัปเดตถัดไป', real:false}
 ];
-const GROUPS = () => ({ ...WORLD_CATS, ...TCATS, ...MCATS });
+const GROUPS = () => ({ ...WORLD_CATS, ...TCATS });
 const catName = k => { const g = GROUPS()[k]; return g ? (g.icon + ' ' + g.name) : k; };
 
 /* ---------- state (pg_admin_v1) ---------- */
@@ -59,7 +60,7 @@ function applyEffects(){
   }
   document.body.classList.toggle('pg-maint', !!c.maintenance); /* โหมดบำรุงรักษา */
   if(c.flags.forceAutoTr && S && !S.autoTr){ S.autoTr = true; save(); } /* ธงฟีเจอร์: บังคับแปลไทย */
-  if(!c.flags.cinemaFirst){ ['ad-ph-promo','ad-cine-promo'].forEach(id => { const p = $('#' + id); if(p) p.remove(); }); }
+  if(!c.flags.cinemaFirst){ const _p = $('#ad-ph-promo'); if(_p) _p.remove(); }
 }
 setInterval(() => { /* ธงฟีเจอร์: การ์ดโปรโมท PromoterHub — แทรกใหม่อัตโนมัติหลังหน้าแรกเรนเดอร์ทุกครั้ง */
   try{
@@ -91,41 +92,12 @@ async function tryLogin(){
   if(!a.passHash){ /* ครั้งแรกต้องใช้รหัสเริ่มต้น admin1234 เท่านั้น — กันคนแปลกหน้าตั้งรหัสเอง */ const def = await hashPass('admin1234'); if(h !== def){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง (รหัสเริ่มต้นคือ admin1234)'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; } a.passHash = def; write(a); log('ตั้งรหัสผู้ดูแลครั้งแรก (ค่าเริ่มต้น)'); }
   else if(a.passHash !== h){ err.textContent = 'รหัสผู้ดูแลไม่ถูกต้อง'; log('พยายามเข้าแดชบอร์ดด้วยรหัสผิด'); return; }
   unlocked = true;
-  try{ renderMe(); }catch(e){} /* V4.3.1: รีเฟรชแถวผู้ดูแล/โรงหนังในหน้า “ฉัน” ทันทีหลังเข้าระบบ */
-  if(cineIntent){ /* เข้ามาเพราะแตะ “โรงหนัง (ล็อค)” ในหน้าฉัน → พาเข้าโรงหนังทันที */
-    cineIntent = false;
-    log('ปลดล็อคโรงหนังด้วยรหัสผู้ดูแล');
-    openCine();
-    return;
-  }
+  try{ renderMe(); }catch(e){} /* รีเฟรชแถวผู้ดูแลในหน้า “ฉัน” ทันทีหลังเข้าระบบ */
   $('#ad-login').hidden = true; $('#ad-main').hidden = false;
   renderTab();
   toast('เข้าแดชบอร์ดผู้ดูแลแล้ว 🛡️');
 }
-function lockAdmin(){ unlocked = false; cineIntent = false; closeAdmin(); toast('ล็อกแดชบอร์ดแล้ว — เข้าใหม่ต้องใช้รหัสผู้ดูแล'); }
-
-/* ---------- V4.3.0: โรงหนัง — ล็อคสำหรับผู้ดูแลเท่านั้น ----------
-   ผู้ใช้ทั่วไปเข้าไม่ได้ทุกทาง (แท็บถูกถอด ปุ่มหน้าแรกถูกถอด)
-   ทางเข้าเดียวคือหน้า “ฉัน” → ต้องปลดล็อคด้วยรหัสผู้ดูแลก่อน */
-let cineIntent = false;
-function cineOK(){
-  if(unlocked) return true;
-  try{ return sessionStorage.getItem('pg_cine_ok') === '1'; }catch(e){ return false; }
-}
-function openCine(){
-  try{ sessionStorage.setItem('pg_cine_ok', '1'); }catch(e){}
-  closeAdmin();
-  switchTab('cine');
-  /* V4.3.1: คลังหนังถูกกั้นไม่ให้โหลดขณะล็อค — เปิดโรงหนังเมื่อไหร่ค่อยโหลดและวาดผลใหม่ */
-  try{ loadFilms(false).then(() => { try{ renderCine(); }catch(e){} }).catch(() => {}); }catch(e){}
-  toast('เปิดโรงหนังแล้ว 🎬 (โหมดผู้ดูแล — ปิดแท็บแล้วจะล็อคใหม่)');
-}
-function requestCine(){
-  if(cineOK()){ openCine(); return; }
-  cineIntent = true;
-  openAdmin();
-  toast('โรงหนังเฉพาะผู้ดูแล — ใส่รหัสผู้ดูแลเพื่อปลดล็อค 🔐');
-}
+function lockAdmin(){ unlocked = false; closeAdmin(); toast('ล็อกแดชบอร์ดแล้ว — เข้าใหม่ต้องใช้รหัสผู้ดูแล'); }
 
 /* ---------- tabs ---------- */
 let ADT = 'dash';
@@ -156,10 +128,9 @@ function vDash(){
   <div class="ad-grp">การควบคุมด่วน</div>
   <div class="ad-list">
     <button class="ad-btn" data-act="ad-tab" data-adt="users">👥 จัดการสมาชิกทั้งหมด</button>
-    <button class="ad-btn" data-act="ad-tab" data-adt="content">🎬 เพิ่มหนัง/บทความเข้าระบบ</button>
+    <button class="ad-btn" data-act="ad-tab" data-adt="content">📝 เพิ่มบทความ/ข่าวเข้าระบบ</button>
     <button class="ad-btn" data-act="ad-tab" data-adt="system">📢 ออกประกาศ / ตั้งค่าระบบ</button>
     <button class="ad-btn" data-act="ad-tab" data-adt="update">🚀 ตรวจสอบอัปเดต / สำรองข้อมูล</button>
-    <button class="ad-btn" data-act="dash-cine">🎬 เปิดโรงหนัง (โหมดผู้ดูแล — ทางเข้าเดียวของระบบหนัง)</button>
   </div>
   <div class="ad-hint">ทุกการเปลี่ยนแปลงมีผลทันทีกับแอปบนเครื่องนี้ และบันทึกลง “📜 บันทึก” เสมอ</div>`;
 }
@@ -183,29 +154,23 @@ function vUsers(){
 }
 function vContent(){
   const a = ensure(), G = GROUPS(), cs = a.customItems;
-  let h = `<div class="ad-grp">เพิ่มเนื้อหาเข้าระบบ (บทความข่าว หรือ หนัง/การ์ตูน/ซีรีส์)</div>
+  let h = `<div class="ad-grp">เพิ่มบทความ/ข่าวเข้าระบบ</div>
   <div class="ad-form">
-    <label>ประเภท<select id="ad-ci-type">
-      <option value="article">📰 บทความ/ข่าว (อ่านในแอป)</option>
-      <option value="movie">🎬 หนัง</option><option value="cartoon">🐭 การ์ตูน</option><option value="series">📺 ซีรีส์</option>
-    </select></label>
     <label>ชื่อเรื่อง<input id="ad-ci-title" placeholder="เช่น วิเคราะห์ตลาดหุ้นไทยต้นปี 2569"></label>
-    <label id="ad-ci-cat-l">หมวด<select id="ad-ci-cat">${Object.keys(G).map(k => `<option value="${k}">${G[k].icon} ${G[k].name}</option>`).join('')}</select></label>
-    <label>เนื้อหา / เรื่องย่อ<textarea id="ad-ci-body" rows="4" placeholder="พิมพ์เนื้อหาได้เลย รองรับ &lt;p&gt; &lt;h3&gt; &lt;ul&gt; — ถ้าเป็นหนังใช้ช่องนี้เป็นเรื่องย่อ"></textarea></label>
+    <label>หมวด<select id="ad-ci-cat">${Object.keys(G).map(k => `<option value="${k}">${G[k].icon} ${G[k].name}</option>`).join('')}</select></label>
+    <label>เนื้อหา<textarea id="ad-ci-body" rows="4" placeholder="พิมพ์เนื้อหาได้เลย รองรับ &lt;p&gt; &lt;h3&gt; &lt;ul&gt;"></textarea></label>
     <label>แหล่งที่มา (source)<input id="ad-ci-site" placeholder="เช่น Thairath / ทีมงาน PageGo"></label>
     <label>ลิงก์ต้นฉบับ (แสดงเท่านั้น)<input id="ad-ci-url" placeholder="https://…"></label>
     <label>รูปปก (URL)<input id="ad-ci-img" placeholder="https://…jpg (ไม่ใส่ก็ได้)"></label>
-    <label id="ad-ci-video-l" style="display:none">ลิงก์วิดีโอหลัก (mp4/webm)<input id="ad-ci-video" placeholder="https://…mp4 — ใช้แหล่งสาธารณสมบัติ/ของคุณเองเท่านั้น"></label>
-    <label id="ad-ci-eps-l" style="display:none">ตอนทั้งหมด (บรรทัดละ 1 ตอน: ชื่อตอน|ลิงก์วิดีโอ)<textarea id="ad-ci-eps" rows="3" placeholder="ตอนที่ 1|https://…mp4&#10;ตอนที่ 2|https://…mp4"></textarea></label>
     <div class="ad-form-btns"><button class="ad-btn prime" data-act="ad-ci-add">＋ เพิ่มเข้าระบบทันที</button></div>
   </div>
   <div class="ad-grp">เนื้อหาที่แอดมินเพิ่มแล้ว (${cs.length})</div>`;
-  if(!cs.length) h += `<div class="ad-hint">ยังไม่มี — เนื้อหาที่เพิ่มจะโผล่ในฟีด/โรงหนังทันที พร้อมป้าย “เพิ่มโดยผู้ดูแลระบบ”</div>`;
+  if(!cs.length) h += `<div class="ad-hint">ยังไม่มี — เนื้อหาที่เพิ่มจะโผล่ในฟีดทันที พร้อมป้าย “เพิ่มโดยผู้ดูแลระบบ”</div>`;
   else h += `<div class="ad-list">` + cs.map((it, n) => `
-    <div class="ad-row"><span class="ad-av">${it.movie ? '🎬' : '📰'}</span>
-      <div class="ad-grow"><b>${esc(it.title)}</b><span>${catName(it.cat)} · ${it.movie ? ((it.episodes || []).length ? (it.episodes.length + ' ตอน') : 'ตัวอย่างเดียว') : 'บทความ'} · ${esc(it.site || 'ไม่ระบุแหล่ง')}</span></div>
+    <div class="ad-row"><span class="ad-av">📰</span>
+      <div class="ad-grow"><b>${esc(it.title)}</b><span>${catName(it.cat)} · บทความ · ${esc(it.site || 'ไม่ระบุแหล่ง')}</span></div>
       <div class="ad-acts"><button class="ad-mini danger" data-act="ad-ci-del" data-n="${n}">ลบ</button></div></div>`).join('') + `</div>`;
-  h += `<div class="ad-hint">⚠️ ระบบรับเฉพาะลิงก์วิดีโอที่ถูกกฎหมาย (สาธารณสมบัติ/CC/ผลงานของคุณเอง) — แอปไม่สตรีมเนื้อหาละเมิดลิขสิทธิ์</div>`;
+  h += `<div class="ad-hint">เนื้อหาที่เพิ่มจะแสดงในฟีด/หมวดที่เลือก และกดอ่านฉบับเต็มในแอปได้ทันที</div>`;
   return h;
 }
 function vSystem(){
@@ -214,7 +179,7 @@ function vSystem(){
   return `
   <div class="ad-grp">📢 ประกาศถึงผู้ใช้ทุกคน (โชว์บนหน้าแรก)</div>
   <div class="ad-form">
-    <label>หัวข้อประกาศ<input id="ad-ann-t" value="${esc(ann.title || '')}" placeholder="เช่น อัปเดตใหม่: โรงหนัง 8 หมวด"></label>
+    <label>หัวข้อประกาศ<input id="ad-ann-t" value="${esc(ann.title || '')}" placeholder="เช่น อัปเดตใหม่: ข่าวไทยครบทุกสำนัก"></label>
     <label>รายละเอียด<input id="ad-ann-b" value="${esc(ann.body || '')}" placeholder="อธิบายสั้น ๆ (ไม่ใส่ก็ได้)"></label>
     <div class="ad-form-btns"><button class="ad-btn prime" data-act="ad-ann-save">ออกประกาศ</button><button class="ad-btn" data-act="ad-ann-clear">ยกเลิกประกาศ</button></div>
   </div>
@@ -223,7 +188,7 @@ function vSystem(){
     <button class="ad-mini ${c.maintenance ? '' : 'danger'}" data-act="ad-maint">${c.maintenance ? 'ปิดโหมดบำรุงรักษา' : 'เปิดโหมดบำรุงรักษา'}</button></div></div>
   <div class="ad-grp">🗂️ หมวดหมู่ที่แสดงในแอป (แตะเพื่อซ่อน/แสดง)</div>
   <div class="ad-cats">${Object.keys(G).map(k => `<button class="ad-chip ${(c.disabledCats || []).indexOf(k) < 0 ? 'on' : ''}" data-act="ad-cat" data-k="${k}">${G[k].icon} ${G[k].name}</button>`).join('')}</div>
-  <div class="ad-hint">หมวดที่ปิดจะถูกซ่อนจากแถบหมวดหน้าแรกและโรงหนัง (ค้นหายังเจอเนื้อหาเดิมได้)</div>
+  <div class="ad-hint">หมวดที่ปิดจะถูกซ่อนจากแถบหมวดหน้าแรก (ค้นหายังเจอเนื้อหาเดิมได้)</div>
   <div class="ad-grp">🔐 รหัสผู้ดูแลระบบ</div>
   <div class="ad-form">
     <label>รหัสใหม่ (อย่างน้อย 6 ตัว)<input id="ad-np" type="password" placeholder="ตั้งรหัสผู้ดูแลใหม่"></label>
@@ -268,41 +233,29 @@ function refreshApp(){
   try{
     renderChips();
     if(TAB === 'home') renderHome();
-    if(TAB === 'cine') renderCine();
   }catch(e){}
   applyEffects();
 }
 function addItem(){
-  const type = $('#ad-ci-type').value, title = ($('#ad-ci-title').value || '').trim();
+  const title = ($('#ad-ci-title').value || '').trim();
   const body = ($('#ad-ci-body').value || '').trim();
   const site = ($('#ad-ci-site').value || '').trim();
   const url = ($('#ad-ci-url').value || '').trim();
   const img = ($('#ad-ci-img').value || '').trim();
-  const video = ($('#ad-ci-video').value || '').trim();
-  const epsRaw = ($('#ad-ci-eps').value || '').trim();
   if(title.length < 3){ toast('ชื่อเรื่องต้องมีอย่างน้อย 3 ตัวอักษร'); return; }
-  const movie = type !== 'article';
-  let cat = $('#ad-ci-cat').value;
-  if(movie && ['mv-film','mv-cartoon','mv-series'].indexOf(cat) < 0){
-    cat = type === 'cartoon' ? 'mv-cartoon' : (type === 'series' ? 'mv-series' : 'mv-film');
-  }
-  const episodes = movie ? epsRaw.split('\n').map(l => { const p = l.split('|'); return p.length >= 2 && p[1].trim() ? {name: p[0].trim(), url: p[1].trim()} : null; }).filter(Boolean) : [];
-  if(movie && !video && !episodes.length){ toast('หนัง/การ์ตูน/ซีรีส์ต้องมีลิงก์วิดีโออย่างน้อย 1 รายการ'); return; }
-  if(!movie && !body){ toast('บทความต้องมีเนื้อหา'); return; }
+  if(!body){ toast('บทความต้องมีเนื้อหา'); return; }
   const a = ensure();
   const it = {
     id: 'ad' + Date.now().toString(36),
-    title, cat, src: 'custom', movie,
-    msub: cat === 'mv-cartoon' ? 'cartoon' : (cat === 'mv-series' ? 'series' : 'movie'),
-    desc: movie ? body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420) : '',
-    fullHtml: movie ? '' : body,
+    title, cat: $('#ad-ci-cat').value, src: 'custom',
+    desc: '',
+    fullHtml: body,
     author: site || 'ผู้ดูแลระบบ',
     site: site || 'PageGo Admin',
-    url, img, file: video,
-    episodes,
+    url, img,
     year: new Date().getFullYear() - 543,
     tags: [], reactions: 0, comments: 0,
-    mins: movie ? 0 : Math.max(1, Math.round(body.replace(/<[^>]*>/g, ' ').split(/\s+/).length / 200)),
+    mins: Math.max(1, Math.round(body.replace(/<[^>]*>/g, ' ').split(/\s+/).length / 200)),
     ts: Date.now(), external: false, score: 0
   };
   a.customItems.unshift(it);
@@ -386,14 +339,12 @@ document.addEventListener('click', e => {
   if(act === 'admin-open'){ e.preventDefault(); e.stopPropagation(); openAdmin(); return; }
   if(act === 'admin-close'){ closeAdmin(); return; }
   if(act === 'admin-ban-x'){ const a = ensure(); a.cfg.announcement = null; write(a); log('ผู้ใช้ปิดประกาศ'); applyEffects(); return; }
-  if(act === 'cine-open'){ e.preventDefault(); e.stopPropagation(); requestCine(); return; } /* หน้าฉัน: โรงหนัง (ล็อค) */
   if(act === 'go-hub'){ e.preventDefault(); e.stopPropagation(); switchTab('hub'); return; } /* การ์ดโปรโมทบนหน้าแรก */
   const adm = $('#admin');
   if(!adm || !adm.classList.contains('show')) return;
   switch(act){
     case 'ad-tab': ADT = el.dataset.adt || 'dash'; renderTab(); break;
     case 'admin-go': tryLogin(); break;
-    case 'dash-cine': log('เปิดโรงหนังจากแดชบอร์ดผู้ดูแล'); openCine(); break;
     case 'ad-lock': lockAdmin(); break;
     case 'ad-u-admin': {
       const users = readUsers(); const u = users.find(x => x.id === el.dataset.id);
@@ -463,21 +414,8 @@ document.addEventListener('click', e => {
     case 'ad-logs-clear': { const a = ensure(); a.logs = []; write(a); renderTab(); toast('ล้างบันทึกแล้ว'); break; }
   }
 });
-document.addEventListener('click', e => { /* สลับตอนในซีรีส์/การ์ตูนที่แอดมินเพิ่ม */
-  const b = e.target.closest('.ep-btn[data-vsrc]');
-  if(!b) return;
-  const v = document.querySelector('#d-article video.pgplayer');
-  if(v){ v.src = b.dataset.vsrc; const p = v.play(); if(p && p.catch) p.catch(() => {}); toast('เล่น: ' + b.textContent.trim()); }
-});
 document.addEventListener('change', e => {
   if(e.target && e.target.id === 'ad-impfile' && e.target.files && e.target.files[0]) importData(e.target.files[0]);
-  if(e.target && e.target.id === 'ad-ci-type'){
-    const mv = e.target.value !== 'article';
-    const cl = $('#ad-ci-cat-l'), vl = $('#ad-ci-video-l'), el2 = $('#ad-ci-eps-l');
-    if(cl) cl.style.display = mv ? 'none' : '';
-    if(vl) vl.style.display = mv ? '' : 'none';
-    if(el2) el2.style.display = (e.target.value === 'series') ? '' : 'none';
-  }
 });
 document.addEventListener('keydown', e => {
   const adm = $('#admin');
@@ -487,64 +425,38 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => { if(location.hash === '#admin') openAdmin(); });
 
 /* ---------- V4.2.0 app-integration patches ----------
-   ทั้งหมดทำที่นี่โดยไม่แก้ app.js เดิม: ครอบ renderChips / renderCine / renderMe /
-   applyPool / mergeMovies / mergeThai และเพิ่มช่องทางเนื้อหาของแอดมิน (custom items) */
+   ทั้งหมดทำที่นี่โดยไม่แก้ app.js เดิม: ครอบ renderChips / renderMe / applyPool /
+   mergeThai / switchTab และเพิ่มช่องทางเนื้อหาของแอดมิน (custom items) */
 function customBodyHTML(i){
-  const play = src => `<video class="pgplayer" controls playsinline preload="metadata" poster="${esc(i.img || '')}" src="${esc(src)}"></video>`;
-  let h = `<div class="art-src">🛡️ เนื้อหาที่เพิ่มโดยผู้ดูแลระบบ · ${esc(i.site || 'PageGo Admin')}</div>`;
-  if(i.movie){
-    const eps = (Array.isArray(i.episodes) ? i.episodes : []).filter(e => e && e.url);
-    if(eps.length > 1){
-      h += play(eps[0].url) + `<div class="grp" style="margin-top:16px">📺 ตอนทั้งหมด ${eps.length} ตอน</div><div class="ep-list">` +
-        eps.map((e, n) => `<button type="button" class="ep-btn" data-vsrc="${esc(e.url)}">ตอนที่ ${n + 1}${e.name ? ': ' + esc(e.name) : ''}</button>`).join('') + '</div>';
-    }else if(eps.length === 1) h += play(eps[0].url);
-    else if(i.file) h += play(i.file);
-    else h += '<div class="d-note">ยังไม่ได้ใส่ลิงก์วิดีโอสำหรับเรื่องนี้</div>';
-  }else{
-    h += (i.fullHtml ? sanitizeArticleHTML(i.fullHtml, i.url || '') : (i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : '<div class="d-note">ยังไม่มีเนื้อหา</div>')) +
-      (i.url ? `<a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดแหล่งที่มา (${esc(i.site || 'ต้นฉบับ')}) ↗</a>` : '');
-  }
-  return h;
+  return `<div class="art-src">🛡️ เนื้อหาที่เพิ่มโดยผู้ดูแลระบบ · ${esc(i.site || 'PageGo Admin')}</div>` +
+    (i.fullHtml ? sanitizeArticleHTML(i.fullHtml, i.url || '') : (i.desc ? `<p class="d-p">${esc(i.desc)}</p>` : '<div class="d-note">ยังไม่มีเนื้อหา</div>')) +
+    (i.url ? `<a class="d-open" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">เปิดแหล่งที่มา (${esc(i.site || 'ต้นฉบับ')}) ↗</a>` : '');
 }
 function mergeCustom(){
   const cs = ensure().customItems; if(!cs.length) return false;
   const have = new Set(POOL.map(i => i.id));
   let added = 0;
-  cs.forEach(i => { if(i && i.id && !have.has(i.id)){ POOL.unshift(registerItem(i)); added++; } });
+  cs.forEach(i => { if(i && i.id && !i.movie && !have.has(i.id)){ POOL.unshift(registerItem(i)); added++; } });
   return added > 0;
 }
-/* V4.3.1: แถว “โรงหนัง” แสดงเฉพาะหลังปลดล็อค — ผู้ใช้ทั่วไปมองไม่เห็นโรงหนังเลยสักจุด */
+/* V4.4.0: ระบบโรงหนังถูกนำออก — เหลือแถวแดชบอร์ดผู้ดูแลในหน้า “ฉัน” */
 function adminRowsHTML(){
-  let h = '<div class="grp">ผู้ดูแลระบบ (V4.3.1)</div>' +
+  return '<div class="grp">ผู้ดูแลระบบ (V4.4.0)</div>' +
     '<div class="set">' +
     '<div class="row" data-act="admin-open"><span class="em">🛡️</span>' +
     '<div class="grow">แดชบอร์ดผู้ดูแลระบบ (Admin)<div class="sub">ควบคุมผู้ใช้ เนื้อหา หมวดหมู่ ประกาศ ธงฟีเจอร์ อัปเดต และสำรองข้อมูลทั้งระบบ</div></div>' +
-    '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>';
-  if(cineOK()){
-    h += '<div class="row" data-act="cine-open"><span class="em">🎬</span>' +
-      '<div class="grow">โรงหนัง (โหมดผู้ดูแล)<div class="sub">ปลดล็อคแล้ว — แตะเพื่อเข้าหน้าโรงหนัง (ปิดแท็บ/เบราว์เซอร์แล้วจะล็อคใหม่)</div></div>' +
-      '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div>';
-  }
-  return h + '</div>';
+    '<span class="chev"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span></div></div>';
 }
 (function patchApp(){
   try{
     /* ฟีด: ห้ามเนื้อหาของแอดมินหายเมื่อโหลด/รีเฟรชทุกแหล่ง */
     const _applyPool = applyPool;
     applyPool = function(items, rerender){ _applyPool(items, rerender); mergeCustom(); };
-    const _mergeMovies = mergeMovies;
-    mergeMovies = function(items){ _mergeMovies(items); mergeCustom(); };
     const _mergeThai = mergeThai;
     mergeThai = function(items){ _mergeThai(items); mergeCustom(); };
-    /* หน้าอ่าน/โรงหนัง: เนื้อหาของแอดมินเล่น-อ่านจากข้อมูลในเครื่องทั้งหมด */
+    /* หน้าอ่าน: เนื้อหาของแอดมินอ่านจากข้อมูลในเครื่องทั้งหมด */
     const _fetchArticleBody = fetchArticleBody;
     fetchArticleBody = function(i){ return (i && i.src === 'custom') ? Promise.resolve(customBodyHTML(i)) : _fetchArticleBody(i); };
-    /* V4.3.1: คลังหนังเป็นของผู้ดูแลเท่านั้น — ผู้ใช้ทั่วไปไม่โหลดหนังเลย (บูตเร็วขึ้น ประหยัดเน็ต) */
-    const _loadFilms = loadFilms;
-    loadFilms = function(force){
-      if(!cineOK()) return Promise.resolve([]);
-      return _loadFilms(force);
-    };
     /* ชิปหมวดหน้าแรก: ซ่อนหมวดที่แอดมินปิด */
     const _renderChips = renderChips;
     renderChips = function(){
@@ -552,25 +464,33 @@ function adminRowsHTML(){
       const off = ensure().cfg.disabledCats || [];
       off.forEach(k => { const el = document.querySelector('#chips .chip[data-cat="' + k + '"]'); if(el) el.remove(); });
     };
-    /* โรงหนัง: ซ่อนชิปหมวดที่ปิด */
-    const _renderCine = renderCine;
-    renderCine = function(){
-      _renderCine();
-      const off = ensure().cfg.disabledCats || [];
-      off.forEach(k => { const el = document.querySelector('#cine-chips .chip[data-cat="' + k + '"]'); if(el) el.remove(); });
-    };
-    /* V4.3.0: ล็อคโรงหนัง — ไม่ว่าใครเรียก switchTab('cine') ผู้ใช้ทั่วไปจะโดนพาไปหน้าปลดล็อคเสมอ */
+    /* V4.4.0: ระบบโรงหนังถูกนำออก — เข้าแท็บ cine เดิมให้เงียบ ๆ กัน crash */
     const _switchTab = switchTab;
     switchTab = function(tab){
-      if(tab === 'cine' && !cineOK()){ requestCine(); return; }
+      if(tab === 'cine') return;
       _switchTab(tab);
     };
+    /* V4.4.0: ล้างข้อมูลหนังเก่าในเครื่องผู้ใช้ (แคชหนัง + ไอเทมหนังในฟีด/ประวัติ/รายการโปรด/เนื้อหาแอดมิน) */
+    try{
+      localStorage.removeItem('pg_mv_v1');
+      sessionStorage.removeItem('pg_cine_ok');
+      const _raw = localStorage.getItem('pg_feed_v3');
+      if(_raw){ const _d = JSON.parse(_raw); if(_d && Array.isArray(_d.items) && _d.items.some(function(i){ return i.movie; })){ _d.items = _d.items.filter(function(i){ return !i.movie; }); localStorage.setItem('pg_feed_v3', JSON.stringify(_d)); } }
+      const _a = ensure();
+      if(Array.isArray(_a.customItems) && _a.customItems.some(function(i){ return i.movie; })){ _a.customItems = _a.customItems.filter(function(i){ return !i.movie; }); write(_a); }
+      if(typeof S !== 'undefined' && S){
+        let _dirty = false;
+        if(Array.isArray(S.hist) && S.hist.some(function(h){ return h && h.movie; })){ S.hist = S.hist.filter(function(h){ return !(h && h.movie); }); _dirty = true; }
+        if(Array.isArray(S.fav) && S.fav.some(function(f){ return f && f.movie; })){ S.fav = S.fav.filter(function(f){ return !(f && f.movie); }); _dirty = true; }
+        if(_dirty && typeof save === 'function') save();
+      }
+    }catch(e){}
     /* หน้า “ฉัน”: แทรกทางเข้าแดชบอร์ด + อัปเดตเลขเวอร์ชันท้ายหน้า */
     const _renderMe = renderMe;
     renderMe = function(){
       _renderMe();
       const body = $('#me-body'); if(!body) return;
-      /* V4.3.1: สร้าง/รีเฟรชกล่องแถวผู้ดูแลทุกครั้ง — แถวโรงหนังโผล่เฉพาะเมื่อ cineOK() เท่านั้น */
+      /* สร้าง/รีเฟรชกล่องแถวผู้ดูแลในหน้า “ฉัน” ทุกครั้งที่เรนเดอร์ */
       let box = body.querySelector('#ad-me-rows');
       if(!box){
         box = document.createElement('div'); box.id = 'ad-me-rows';
@@ -597,5 +517,5 @@ window.addEventListener('error', ev => { if(_errN++ > 30) return; try{ if(ev.mes
 applyEffects();
 if(location.hash === '#admin') setTimeout(openAdmin, 500);
 /* debug/test handle (ใช้ในคอนโซลได้: PGADMIN.open() / PGADMIN.tab('users')) */
-window.PGADMIN = {version: APPVER, open: openAdmin, close: closeAdmin, ensure, log, tab: t => { ADT = t; renderTab(); }, cine: requestCine, cineOK};
+window.PGADMIN = {version: APPVER, open: openAdmin, close: closeAdmin, ensure, log, tab: t => { ADT = t; renderTab(); }};
 })();
