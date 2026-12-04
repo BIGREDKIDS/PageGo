@@ -1,0 +1,26 @@
+# การขึ้นกับระบบ (dependencies)
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# production
+build/
+
+# ฐานข้อมูล SQLite ในเครื่อง
+db/*.db
+db/*.db-journal
+
+# env (ห้าม commit ไฟล์ env จริง)
+.env
+.env.local
+.env*.local
+
+# misc
+.DS_Store
+*.pem
+*.log
