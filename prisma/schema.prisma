@@ -1,17 +1,18 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"] // เผื่อ runtime บน Vercel (Amazon Linux / OpenSSL 3.0)
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
 }
 
 // ─────────────────────────────────────────────────────────────
 // PageGo V5.0.0 — Full-Stack (ย้ายระบบสมาชิกออกจาก localStorage)
-// ค่าเริ่มต้นใช้ PostgreSQL (Supabase) — ถ้า dev ในเครื่องด้วย SQLite
-// ให้เปลี่ยน provider เป็น "sqlite" และ DATABASE_URL เป็น file:./db/custom.db
+// หมายเหตุ: เวลา deploy กับ Supabase/Postgres ให้เปลี่ยน
+// provider = "postgresql" (ดู DEPLOY.md)
 // ─────────────────────────────────────────────────────────────
-
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
 
 /// สมาชิก — สมัคร/ล็อกอินบันทึกลงฐานข้อมูลจริง
 model User {

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 
 /** POST /api/campaigns/[id]/click — นับสถิติการกดแบนเนอร์ (User Interactions) */
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  await ensureDb();
   const { id } = await ctx.params;
   const user = await getSessionUser();
 

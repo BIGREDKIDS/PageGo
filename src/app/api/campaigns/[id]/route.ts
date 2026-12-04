@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 
 /** PATCH /api/campaigns/[id] — แก้ไขแคมเปญ (เฉพาะแอดมิน) */
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  await ensureDb();
   const user = await getSessionUser();
   if (!user || user.role !== "admin") {
     return NextResponse.json({ error: "เฉพาะผู้ดูแลระบบเท่านั้น" }, { status: 403 });
@@ -58,6 +59,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
 /** DELETE /api/campaigns/[id] — ลบแคมเปญ (เฉพาะแอดมิน) */
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  await ensureDb();
   const user = await getSessionUser();
   if (!user || user.role !== "admin") {
     return NextResponse.json({ error: "เฉพาะผู้ดูแลระบบเท่านั้น" }, { status: 403 });

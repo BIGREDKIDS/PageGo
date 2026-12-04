@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 
 /** GET /api/campaigns — รายการแคมเปญที่ active (สาธารณะ) กรองด้วย type ได้ */
 export async function GET(req: NextRequest) {
+  await ensureDb();
   const type = req.nextUrl.searchParams.get("type");
   const campaigns = await db.campaign.findMany({
     where: {
@@ -19,6 +20,7 @@ export async function GET(req: NextRequest) {
 
 /** POST /api/campaigns — เพิ่มแคมเปญ (เฉพาะแอดมิน) */
 export async function POST(req: NextRequest) {
+  await ensureDb();
   const user = await getSessionUser();
   if (!user || user.role !== "admin") {
     return NextResponse.json({ error: "เฉพาะผู้ดูแลระบบเท่านั้น" }, { status: 403 });

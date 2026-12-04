@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import {
   hashPassword,
   createSessionToken,
@@ -10,6 +10,7 @@ import {
 
 /** POST /api/auth/register — สมัครสมาชิก บันทึกลงฐานข้อมูลจริง */
 export async function POST(req: NextRequest) {
+  await ensureDb();
   let body: { username?: unknown; password?: unknown };
   try {
     body = (await req.json()) as typeof body;

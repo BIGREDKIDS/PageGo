@@ -3,6 +3,11 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 
 const SECRET = process.env.AUTH_SECRET || "pagego-dev-secret-change-me";
+if (!process.env.AUTH_SECRET) {
+  console.warn(
+    "[pagego] AUTH_SECRET is not set — using the dev fallback secret. Set AUTH_SECRET in production!"
+  );
+}
 export const SESSION_COOKIE = "pg_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 วัน
 

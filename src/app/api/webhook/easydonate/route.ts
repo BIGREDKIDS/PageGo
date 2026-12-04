@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import { publicUser } from "@/lib/auth";
 import { verifyPaymentWithEasyDonate } from "@/lib/easydonate";
 import { VIP_DAYS } from "@/lib/config";
@@ -17,6 +17,7 @@ import { VIP_DAYS } from "@/lib/config";
  *  - idempotent: webhook ยิงซ้ำจะไม่เพิ่มเครดิต/ต่ออายุซ้ำ
  */
 export async function POST(req: NextRequest) {
+  await ensureDb();
   // (ทางเลือก) ตรวจ secret ของ webhook ถ้าตั้งค่า EASYDONATE_WEBHOOK_SECRET
   const secret = process.env.EASYDONATE_WEBHOOK_SECRET;
   if (secret) {

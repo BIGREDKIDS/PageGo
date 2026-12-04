@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, ensureDb } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { buildPaymentUrl } from "@/lib/easydonate";
 import { TOPUP_AMOUNTS, VIP_PRICE } from "@/lib/config";
 
 /** GET /api/orders — รายการออเดอร์ของผู้ใช้ปัจจุบัน */
 export async function GET() {
+  await ensureDb();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "กรุณาเข้าสู่ระบบก่อน" }, { status: 401 });
@@ -24,6 +25,7 @@ export async function GET() {
  * ลิงก์: https://ezdn.app/{บัญชี}?name={orderId}&message=PageGoVIP&amount={amount}
  */
 export async function POST(req: NextRequest) {
+  await ensureDb();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "กรุณาเข้าสู่ระบบก่อน" }, { status: 401 });
