@@ -7,9 +7,10 @@ import { VIP_DAYS } from "@/lib/config";
 /**
  * POST /api/webhook/easydonate — รับแจ้งการชำระเงินจาก EasyDonate
  *
- * body: { referenceNo: string, donatorName: string, amount: number }
+ * body ตาม Donation object ทางการ (docs.easydonate.app / easydonate-th/connect):
+ *   { referenceNo: string, donatorName: string, message?: string, amount: number, timestamp?: number }
  *  - donatorName = orderId ที่ผู้ใช้กรอกในหน้า ezdn.app (ระบบกรอกให้อัตโนมัติ)
- *  - นำ donatorName ไปค้นหาออเดอร์ แล้วตรวจสอบยอดชำระจริงกับ https://easydonate.app
+ *  - นำ donatorName ไปค้นหาออเดอร์ แล้วตรวจสอบยอดชำระจริงกับ API ของ EasyDonate
  *    (Header: Authorization: Bearer ${process.env.EASYDONATE_API_KEY})
  *  - หากยอดตรงกัน → ออเดอร์เป็น paid และมอบสิทธิ์อัตโนมัติ:
  *      vip     → user.isVip = true + ต่ออายุ VIP_DAYS วัน
