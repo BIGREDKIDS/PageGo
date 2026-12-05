@@ -11,11 +11,13 @@
  *      Header: Authorization: Bearer ${process.env.EASYDONATE_API_KEY}
  *      (Personal API key รูปแบบ ezdn_v1_* สร้างที่ Dashboard → Developer → API Keys
  *       ต้องมี scope read:donations — rate limit 60 request/นาที)
- *      Response envelope: { statusCode, data: Donation[] } — ระบบกรองหา referenceNo ที่ตรง
- * หมายเหตุ deployment: API อ่านยอดยังเป็น closed alpha (ต้องขอเข้า whitelist กับทีม
- * EasyDonate ก่อน) — ช่วงที่ยังไม่มี key/สิทธิ์ ให้ตั้ง EASYDONATE_SKIP_VERIFY=true
- * เฉพาะช่วงทดสอบเท่านั้น (webhook จะเทียบยอดจาก payload กับออเดอร์แทน) และควรตั้ง
- * EASYDONATE_WEBHOOK_SECRET กันยิง webhook ปลอมเสมอ
+ *      Response envelope จริง (ยืนยันด้วย key จริง 5 ธ.ค. 2026):
+ *        { statusCode, data: { size, total, totalPage, playingTransactionId, histories: Donation[] } }
+ *      — ระบบกรองหา referenceNo ที่ตรงใน data.histories
+ * หมายเหตุ: key ที่มี scope read:donations ใช้ตรวจยอดได้จริง (HTTP 200) — ไม่ต้องรอ
+ * whitelist alpha; ช่วงที่ยังไม่มี key ให้ตั้ง EASYDONATE_SKIP_VERIFY=true เฉพาะช่วงทดสอบ
+ * เท่านั้น (webhook จะเทียบยอดจาก payload กับออเดอร์แทน) และควรตั้ง EASYDONATE_WEBHOOK_SECRET
+ * กันยิง webhook ปลอมเสมอ
  * ============================================================ */
 
 export function buildPaymentUrl(orderId: string, amount: number, message = "PageGoVIP"): string {
@@ -41,6 +43,25 @@ interface DonationRecord {
   message?: unknown
   amount?: unknown
   timestamp?: unknown
+}
+
+/**
+ * สกัดรายการ Donation จากรูปแบบ response ของ EasyDonate (ยืนยันกับ key จริง 5 ธ.ค. 2026):
+ * - envelope จริง: { statusCode, data: { size, total, totalPage, playingTransactionId, histories: Donation[] } }
+ * - รองรับ fallback: array ตรง ๆ / { data: Donation[] } / object เดี่ยว
+ */
+export function extractDonationList(json: unknown): DonationRecord[] {
+  if (!json || typeof json !== "object") return [];
+  if (Array.isArray(json)) return json as DonationRecord[];
+  const holder = json as { data?: unknown };
+  const data = holder.data;
+  if (Array.isArray(data)) return data as DonationRecord[];
+  if (data && typeof data === "object") {
+    const histories = (data as { histories?: unknown }).histories;
+    if (Array.isArray(histories)) return histories as DonationRecord[];
+    return [data as DonationRecord];
+  }
+  return [json as DonationRecord];
 }
 
 /**
@@ -79,15 +100,8 @@ export async function verifyPaymentWithEasyDonate(
       }
       const json: unknown = await res.json();
 
-      // envelope { statusCode, data: [...] } หรือ array ตรง ๆ หรือ object เดี่ยว
-      const holder = json as { data?: unknown } | DonationRecord[] | DonationRecord | null;
-      const list: DonationRecord[] = Array.isArray(holder)
-        ? holder
-        : Array.isArray((holder as { data?: unknown })?.data)
-          ? ((holder as { data: DonationRecord[] }).data)
-          : json && typeof json === "object"
-            ? [json as DonationRecord]
-            : [];
+      // รองรับทุกรูปแบบ envelope ของ EasyDonate (ดู extractDonationList)
+      const list = extractDonationList(json);
 
       const hit = list.find(
         (d) => d && String(d.referenceNo ?? "") === referenceNo
