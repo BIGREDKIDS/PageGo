@@ -15,8 +15,8 @@
 | --- | --- | --- |
 | `AUTH_SECRET` | สตริงสุ่มยาว เช่น `openssl rand -hex 32` | ไม่ตั้งจะใช้ dev fallback (ไม่ปลอดภัย) |
 | `EASYDONATE_ACCOUNT` | ชื่อบัญชี EasyDonate ของคุณ | ใช้สร้างลิงก์ `https://ezdn.app/{บัญชี}` |
-| `EASYDONATE_API_KEY` | API key จาก easydonate.app | ถ้ามี — webhook จะตรวจยอดจริงผ่าน Bearer |
-| `EASYDONATE_SKIP_VERIFY` | **ว่าง / false** ใน production | ใส่ `true` เฉพาะเวลาทดสอบเท่านั้น |
+| `EASYDONATE_API_KEY` | key รูปแบบ `ezdn_v1_*` จาก Dashboard → Developer → API Keys (scope `read:donations`) | webhook จะตรวจยอดจริงผ่าน Bearer — ปัจจุบัน API ยังเป็น closed alpha ต้องขอเข้า whitelist กับทีม EasyDonate ก่อน |
+| `EASYDONATE_SKIP_VERIFY` | **ว่าง / false** ใน production | ใส่ `true` เฉพาะเวลาทดสอบเท่านั้น (webhook เทียบยอดจาก payload แทนการยิง API) |
 | `EASYDONATE_WEBHOOK_SECRET` | (แนะนำ) สตริงสุ่ม | ต้องส่ง header `x-webhook-secret` มากับ webhook |
 | `VIP_PRICE` / `VIP_DAYS` / `TOPUP_AMOUNTS` | 99 / 30 / 50,100,300,500 | มีค่า default ถ้าไม่ตั้ง |
 | `ADMIN_USERNAME` | username ที่จะเป็นแอดมิน | ได้สิทธิ์ตอนสมัครสมาชิกด้วยชื่อนี้ |
@@ -25,8 +25,12 @@
 ## 3) Webhook ฝั่ง EasyDonate
 
 - URL ที่ต้องตั้งในแดชบอร์ด EasyDonate: `https://<your-app>.vercel.app/api/webhook/easydonate`
-- Payload ที่ระบบรอรับ: `{ "referenceNo": "...", "donatorName": "<orderId>", "amount": 99 }`
-- ระบบจะค้นหาออเดอร์ด้วย `donatorName` (orderId) ตรวจยอดกับ easydonate.app แล้วเปิด VIP / เพิ่มเครดิตอัตโนมัติแบบ idempotent
+- Payload ที่ระบบรอรับ = Donation object ทางการของ EasyDonate (docs.easydonate.app / ซอร์สโค้ดทางการ easydonate-th/connect):
+  ```json
+  { "referenceNo": "...", "donatorName": "<orderId>", "message": "PageGoVIP", "amount": 99, "timestamp": 1760000000 }
+  ```
+- ระบบจะค้นหาออเดอร์ด้วย `donatorName` (orderId) ตรวจยอดกับ `GET https://api.easydonate.app/api/v1/donations` (Authorization: Bearer — กรองหา `referenceNo` ที่ตรง) แล้วเปิด VIP / เพิ่มเครดิตอัตโนมัติแบบ idempotent
+- ถ้าตั้ง `EASYDONATE_WEBHOOK_SECRET` ไว้ ต้องส่ง header `x-webhook-secret: <secret>` (หรือ `?secret=`) มาด้วยทุกครั้ง
 
 ## 4) ข้อจำกัด SQLite บน Vercel (อ่านก่อนใช้จริง)
 
