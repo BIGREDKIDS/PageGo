@@ -1,0 +1,60 @@
+# PageGo V5 — Deploy ขึ้น production ของ Vercel อัตโนมัติทุกครั้งที่ push เข้า branch fullstack
+# ตั้งค่าครั้งเดียว: เพิ่ม Secrets ใน GitHub (Settings → Secrets and variables → Actions):
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID — วิธีหาค่าอยู่ใน DEPLOY.md หัวข้อ 6
+# ถ้ายังไม่ได้ตั้ง Secrets งานนี้จะข้ามการ deploy และแจ้ง notice (ไม่ fail)
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [fullstack]
+  workflow_dispatch:
+
+concurrency:
+  group: vercel-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        id: guard
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ยังไม่ได้ตั้ง Secrets (VERCEL_TOKEN / VERCEL_ORG_ID / VERCEL_PROJECT_ID) — ข้ามการ deploy ดูคู่มือที่ DEPLOY.md หัวข้อ 6"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node
+        if: steps.guard.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        if: steps.guard.outputs.configured == 'true'
+        run: npm install -g vercel@latest
+
+      - name: Pull Vercel environment (production)
+        if: steps.guard.outputs.configured == 'true'
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build project
+        if: steps.guard.outputs.configured == 'true'
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Deploy to Vercel production
+        if: steps.guard.outputs.configured == 'true'
+        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
